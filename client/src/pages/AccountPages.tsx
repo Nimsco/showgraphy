@@ -7,6 +7,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { themeGroups, useTheme } from '../contexts/ThemeContext';
 import { apiRequest } from '../lib/api';
 import { uploadCloudinaryImage, type CloudinarySignature, type UploadedCloudinaryImage } from '../lib/cloudinary';
+import { MEDIA_CATEGORIES } from '../lib/media-categories';
 import type { LibraryEntry, Statistics, User as UserType } from '../types';
 
 const CommunityProfilePosts = lazy(() => import('./CommunityPages').then(({ CommunityProfilePosts: page }) => ({ default: page })));
@@ -23,15 +24,7 @@ type ProfileResult = {
   reviews?: Array<{ body: string; createdAt: string; titleId: ProfileMedia }>;
 };
 
-const insightCategories = [
-  { key: 'movies', label: 'Movies' },
-  { key: 'tv-shows', label: 'Series' },
-  { key: 'k-dramas', label: 'K-drama' },
-  { key: 'c-dramas', label: 'C-drama' },
-  { key: 'j-dramas', label: 'J-drama' },
-  { key: 'thai-dramas', label: 'Thai drama' },
-  { key: 'anime', label: 'Anime' },
-] as const;
+const insightCategories = MEDIA_CATEGORIES;
 
 function imageColors() {
   const root = getComputedStyle(document.documentElement);
@@ -449,7 +442,7 @@ export function ProfilePage() {
     <nav className="profile-social-tabs" aria-label="Profile sections"><Link to={`/u/${username}`}>Overview</Link>{reviews?.length ? <Link to={`/u/${username}/reviews`}>Reviews <span>{reviews.length}</span></Link> : null}{ratings?.length ? <Link to={`/u/${username}/ratings`}>Ratings <span>{ratings.length}</span></Link> : null}{lists?.length ? <a href="#profile-watchlist">Watchlist</a> : null}</nav>
     {stats && <section className="profile-stats"><div><strong>{stats.completed}</strong><span>completed</span></div><div><strong>{stats.movies}</strong><span>films</span></div><div><strong>{stats.series}</strong><span>series</span></div><div><strong>{stats.total}</strong><span>titles in library</span></div></section>}
     {stats && <section className="profile-category-stats" aria-label="Titles by category"><div><p className="eyebrow">Across the library</p><h2>By type</h2><p>Counts include titles at every watch status.</p></div><ul>{insightCategories.map((category) => <li key={category.key}><span>{category.label}</span><strong>{stats.byCategory.find((item) => item.category === category.key)?.count ?? 0}</strong></li>)}</ul></section>}
-    {favorites?.length ? <section className="profile-section"><div className="section-topline"><div><p className="eyebrow">Featured by @{profile.username}</p><h2>{profile.username}'s top 10</h2></div></div><div className="media-grid media-grid--compact">{favorites.map((title) => <article className="media-card" key={title._id}><Poster title={title} /><div className="media-card__body"><h3>{title.title}</h3><p className="media-card__meta">{title.releaseDate?.slice(0, 4)} · {title.mediaType}</p></div></article>)}</div></section> : null}
+    {favorites?.length ? <section className="profile-section"><div className="section-topline"><div><p className="eyebrow">Featured by @{profile.username}</p><h2>{profile.username}'s top 10</h2></div></div><div className="media-grid media-grid--compact">{favorites.map((title) => <article className="media-card" key={title._id}><Link to={`/app/title/${title._id}`} className="poster-link" aria-label={`Open ${title.title}`}><Poster title={title} /></Link><div className="media-card__body"><h3><Link to={`/app/title/${title._id}`}>{title.title}</Link></h3><p className="media-card__meta">{title.releaseDate?.slice(0, 4)} · {title.mediaType}</p></div></article>)}</div></section> : null}
     {recent?.length ? <section className="profile-section"><div className="section-topline"><div><p className="eyebrow">The latest pages</p><h2>Recently completed</h2></div></div><div className="media-grid media-grid--compact">{recent.map((entry, index) => <MediaCard key={`${entry.titleId._id}-${index}`} title={entry.titleId} meta={entry.completedAt ? new Date(entry.completedAt).toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) : 'Completed'} />)}</div></section> : null}
     {user && <Suspense fallback={null}><CommunityProfilePosts username={username} /></Suspense>}
     {lists?.length ? <section id="profile-watchlist" className="profile-section"><div className="section-topline"><div><p className="eyebrow">Kept together</p><h2>Public collections</h2></div></div><div className="profile-lists">{lists.map((list) => <article key={list._id}><h3>{list.name}</h3><p>{list.description || `${list.orderedItems.length} titles`}</p><span>{list.orderedItems.length} {list.orderedItems.length === 1 ? 'title' : 'titles'}</span></article>)}</div></section> : null}

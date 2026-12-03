@@ -10,19 +10,50 @@ function RecoveryLayout({ eyebrow, title, description, children }: { eyebrow: st
 }
 
 export function ForgotPasswordPage() {
+  const navigate = useNavigate();
   const [email, setEmail] = useState('');
+  const [code, setCode] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [step, setStep] = useState<'email' | 'code'>('email');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  async function submit(event: FormEvent) {
-    event.preventDefault(); setError(''); setMessage(''); setBusy(true);
-    try { const result = await apiRequest<{ message: string }>('/auth/password/forgot', { method: 'POST', body: JSON.stringify({ email }) }); setMessage(result.message); }
+  async function requestCode() {
+    setError(''); setBusy(true);
+    try {
+      const result = await apiRequest<{ message: string }>('/auth/password/forgot', { method: 'POST', body: JSON.stringify({ email }) });
+      setMessage(result.message);
+      setStep('code');
+    }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'The request could not be sent.'); }
     finally { setBusy(false); }
   }
-  return <RecoveryLayout eyebrow="Password recovery" title="Find your way back." description="Enter the email on your account. If it matches, we will send a one-use reset link.">
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (step === 'email') { await requestCode(); return; }
+    setError(''); setMessage('');
+    if (password !== confirm) { setError('Those passwords do not match.'); return; }
+    setBusy(true);
+    try {
+      const result = await apiRequest<{ message: string }>('/auth/password/reset', { method: 'POST', body: JSON.stringify({ email, code, password }) });
+      setMessage(result.message);
+      window.setTimeout(() => navigate('/login', { replace: true }), 1400);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'The password could not be reset.'); }
+    finally { setBusy(false); }
+  }
+  return <RecoveryLayout eyebrow="Password recovery" title={step === 'email' ? 'Find your way back.' : 'Choose a new password.'} description={step === 'email' ? 'Enter the email on your account. If it matches, we will send a one-use code.' : 'Enter the six-digit code from your email and choose a new password. The code expires in 10 minutes.'}>
     {error && <p className="form-alert" role="alert">{error}</p>}{message && <p className="success-banner" role="status">{message}</p>}
-    <form className="auth-form" onSubmit={submit}><label>Email address<input type="email" autoComplete="email" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" /></label><Button type="submit" disabled={busy}>{busy ? 'Sending…' : 'Send recovery link'} <ArrowRight size={16} /></Button></form>
+    <form className="auth-form" onSubmit={(event) => void submit(event)}>
+      <label>Email address<input type="email" autoComplete="email" required maxLength={254} value={email} readOnly={step === 'code'} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" /></label>
+      {step === 'code' && <>
+        <label>One-time code<input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="000000" /></label>
+        <label>New password<input type="password" autoComplete="new-password" minLength={8} maxLength={128} required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+        <label>Confirm new password<input type="password" autoComplete="new-password" minLength={8} maxLength={128} required value={confirm} onChange={(event) => setConfirm(event.target.value)} /></label>
+      </>}
+      <Button type="submit" disabled={busy}>{busy ? (step === 'email' ? 'Sending…' : 'Updating…') : (step === 'email' ? 'Send one-time code' : 'Reset password')} <ArrowRight size={16} /></Button>
+      {step === 'code' && <div className="auth-recovery-actions"><button className="auth-recovery-action" type="button" disabled={busy} onClick={() => void requestCode()}>Send another code</button><button className="auth-recovery-action" type="button" disabled={busy} onClick={() => { setStep('email'); setMessage(''); setError(''); }}>Change email</button></div>}
+    </form>
   </RecoveryLayout>;
 }
 

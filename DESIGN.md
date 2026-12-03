@@ -53,7 +53,9 @@ Sources: [Paper & Ink](https://www.designlounge.live/themes/paper-ink) for a rea
 
 ## Global Chat
 
-Global Chat extends the Archival Journal system with a chronological message log, grouped sender rows, and a compact composer. The chat fills the app workspace; the title stays in the app bar, while presence and connection status share one short toolbar. Keep the composer anchored at the bottom and let messages use the available height. Incoming and outgoing messages use existing surface and primary-soft tokens; user text remains plain text. The layout takes cues from the user's Stitch screen “Showgraphy - Global Chat (Minimalist Redesign)” and the [Chat thread](https://www.designlounge.live/demo/chat-thread), using the app's existing typography, colors, and controls.
+Global Chat extends the Archival Journal system with a chronological message log, grouped sender rows, and a compact composer. The chat fills the app workspace; the title stays in the app bar, while presence and connection status share one short toolbar. Keep the composer anchored at the bottom and let messages use the available height. Incoming and outgoing messages use existing surface and primary-soft tokens; selected `@username` mentions link to member profiles. The layout takes cues from the user's Stitch screen “Showgraphy - Global Chat (Minimalist Redesign)” and the [Chat thread](https://www.designlounge.live/demo/chat-thread), using the app's existing typography, colors, and controls.
+
+Default set aside: Global Chat text links selected `@username` mentions and shows reply context because the user requested tagging and message replies.
 
 ## Social networking extension
 

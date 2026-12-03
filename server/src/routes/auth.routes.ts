@@ -9,7 +9,7 @@ import { csrfProtection, issueCsrfToken, setCsrfCookie } from '../middleware/csr
 import { authenticate } from '../middleware/authenticate.js';
 import { EmailActionToken, RegistrationChallenge, RefreshSession, User, UserList } from '../models/index.js';
 import { clearRefreshCookie, hashPassword, issueSession, rotateSession, safeUser, verifyPassword } from '../services/auth.service.js';
-import { emailActionHash, isEmailDeliveryConfigured, registrationCodeHash, sendAccountActionEmail, sendRegistrationCode } from '../services/email.service.js';
+import { emailActionHash, isEmailDeliveryConfigured, logEmailDeliveryFailure, registrationCodeHash, sendAccountActionEmail, sendPasswordResetCode, sendRegistrationCode, verifyEmailDelivery } from '../services/email.service.js';
 import { HttpError, route } from '../utils/http.js';
 
 export const authRouter = Router();
@@ -147,19 +147,41 @@ authRouter.patch('/password', authenticate, route(async (request, response) => {
 
 authRouter.post('/password/forgot', recoveryLimiter, route(async (request, response) => {
   const input = z.object({ email: z.email().trim().toLowerCase().max(254) }).parse(request.body);
+  try { await verifyEmailDelivery(); }
+  catch { throw new HttpError(503, 'Email delivery is temporarily unavailable. Please try again later.'); }
   const user = await User.findOne({ email: input.email, accountStatus: 'active' });
   if (user) {
-    try { await sendAccountActionEmail(user, 'password-reset'); } catch { /* Keep responses neutral so account existence is not disclosed. */ }
+    const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    try { await sendPasswordResetCode(user, code); }
+    catch (error) { logEmailDeliveryFailure('password-reset-request', error); }
   }
-  response.status(202).json({ message: 'If an active account uses that email, a recovery link will arrive shortly.' });
+  response.status(202).json({ message: 'If an active account uses that email, a one-time code will arrive shortly.' });
 }));
 
 authRouter.post('/password/reset', route(async (request, response) => {
-  const input = z.object({ token: z.string().min(32).max(128), password: z.string().min(8).max(128) }).parse(request.body);
-  const token = await EmailActionToken.findOneAndUpdate({ tokenHash: emailActionHash(input.token), action: 'password-reset', consumedAt: null, expiresAt: { $gt: new Date() } }, { $set: { consumedAt: new Date() } }, { new: true });
-  if (!token) throw new HttpError(400, 'This recovery link has expired or was already used. Request another link.');
+  const input = z.union([
+    z.object({ token: z.string().min(32).max(128), password: z.string().min(8).max(128) }),
+    z.object({ email: z.email().trim().toLowerCase().max(254), code: z.string().regex(/^\d{6}$/), password: z.string().min(8).max(128) }),
+  ]).parse(request.body);
+  let token;
+  if ('token' in input) {
+    token = await EmailActionToken.findOneAndUpdate({ tokenHash: emailActionHash(input.token), action: 'password-reset', consumedAt: null, expiresAt: { $gt: new Date() } }, { $set: { consumedAt: new Date() } }, { new: true });
+  } else {
+    const userForCode = await User.findOne({ email: input.email, accountStatus: 'active' }).select('_id email');
+    const challenge = userForCode ? await EmailActionToken.findOne({ userId: userForCode._id, action: 'password-reset', consumedAt: null, expiresAt: { $gt: new Date() }, attempts: { $lt: 5 } }) : null;
+    if (challenge && userForCode) {
+      const submittedHash = Buffer.from(registrationCodeHash(userForCode.email, input.code), 'hex');
+      const expectedHash = Buffer.from(challenge.tokenHash, 'hex');
+      if (submittedHash.length === expectedHash.length && timingSafeEqual(submittedHash, expectedHash)) {
+        token = await EmailActionToken.findOneAndUpdate({ _id: challenge._id, tokenHash: challenge.tokenHash, consumedAt: null, expiresAt: { $gt: new Date() }, attempts: { $lt: 5 } }, { $set: { consumedAt: new Date() } }, { new: true });
+      } else {
+        await EmailActionToken.updateOne({ _id: challenge._id, attempts: { $lt: 5 } }, { $inc: { attempts: 1 } });
+      }
+    }
+  }
+  if (!token) throw new HttpError(400, 'That code or recovery link is invalid or expired. Request another code.');
   const user = await User.findById(token.userId).select('+passwordHash');
-  if (!user || user.accountStatus !== 'active') throw new HttpError(400, 'This recovery link is no longer available.');
+  if (!user || user.accountStatus !== 'active') throw new HttpError(400, 'This recovery request is no longer available.');
   user.passwordHash = await hashPassword(input.password);
   await user.save();
   await RefreshSession.updateMany({ userId: user._id, revokedAt: null }, { $set: { revokedAt: new Date() } });
@@ -180,7 +202,8 @@ authRouter.post('/verify-email', route(async (request, response) => {
 authRouter.post('/verify/resend', recoveryLimiter, authenticate, route(async (request, response) => {
   const user = await User.findById(request.auth!.userId);
   if (user && !user.emailVerified) {
-    try { await sendAccountActionEmail(user, 'verify-email'); } catch { /* The neutral response allows safe retries. */ }
+    try { await sendAccountActionEmail(user, 'verify-email'); }
+    catch (error) { logEmailDeliveryFailure('verify-email-resend', error); }
   }
   response.status(202).json({ message: 'If your email still needs verification, a new link will arrive shortly.' });
 }));

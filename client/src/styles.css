@@ -394,6 +394,10 @@ select { cursor: pointer; }
 .verified-label { display: inline-flex; align-items: center; gap: 6px; color: var(--success); }
 .auth-form { display: grid; gap: 14px; }
 .auth-form label { gap: 6px; }
+.auth-recovery-actions { display: flex; justify-content: space-between; gap: 12px; }
+.auth-recovery-action { border: 0; padding: 2px 0; background: transparent; color: var(--ink-2); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.auth-recovery-action:disabled { cursor: wait; opacity: .6; }
+@media (max-width: 480px) { .auth-recovery-actions { align-items: flex-start; flex-direction: column; gap: 8px; } }
 .auth-submit { width: 100%; margin-top: 4px; }
 .password-input { position: relative; display: block; }
 .password-input input { padding-right: 42px; }
@@ -1771,3 +1775,45 @@ kbd { display: inline-grid; min-width: 20px; height: 20px; place-items: center; 
 .community-poll__option, .category-checkboxes label, .title-tags span, .filter-chips button { border-color: transparent; }
 .community-poll__option, .category-checkboxes label, .filter-chips button { border-radius: 999px; background: var(--surface-raised); }
 .community-poll__option[aria-pressed="true"], .filter-chips button.is-active { background: var(--primary-soft); color: var(--primary); }
+
+/* Replies, mentions, and compact message request states. */
+.mention-link { color: var(--primary); font-weight: 650; text-decoration: none; }
+.mention-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.chat-composer { grid-template-areas: "reply reply" "input send" "hint hint"; grid-template-rows: auto auto auto; }
+.chat-replying-to { display: flex; min-width: 0; grid-area: reply; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border-radius: 11px; background: var(--primary-soft); color: var(--ink-2); }
+.chat-replying-to > span { display: grid; min-width: 0; gap: 2px; }
+.chat-replying-to strong { color: var(--primary); font-size: max(12px, calc(var(--type-metadata) * var(--text-scale, 1))); font-weight: 650; }
+.chat-replying-to small { overflow: hidden; color: var(--ink-2); font-size: max(12px, calc(var(--type-metadata) * var(--text-scale, 1))); text-overflow: ellipsis; white-space: nowrap; }
+.chat-replying-to button { display: grid; width: 32px; height: 32px; flex: 0 0 32px; place-items: center; border: 0; border-radius: 9px; background: transparent; color: var(--ink-2); }
+.chat-replying-to button:hover { background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary); }
+.chat-composer__input { position: relative; min-width: 0; grid-area: input; }
+.chat-composer__input textarea { display: block; width: 100%; }
+.chat-composer__footer > span { grid-area: hint; grid-column: auto; grid-row: auto; }
+.chat-composer__footer .button { grid-area: send; grid-column: auto; grid-row: auto; }
+.chat-mention-autocomplete { position: absolute; right: 0; bottom: calc(100% + 8px); left: 0; z-index: 30; display: grid; max-height: 220px; overflow-y: auto; padding: 5px; border: 0; border-radius: 13px; background: var(--surface); box-shadow: 0 12px 32px color-mix(in srgb, var(--ink) 20%, transparent); }
+.chat-mention-autocomplete button { display: flex; min-height: 42px; align-items: center; gap: 9px; padding: 5px 9px; border: 0; border-radius: 9px; background: transparent; color: var(--ink); font: inherit; text-align: left; }
+.chat-mention-autocomplete button:hover, .chat-mention-autocomplete button:focus-visible { background: var(--surface-raised); color: var(--primary); }
+.chat-mention-autocomplete__avatar { display: grid; width: 30px; height: 30px; flex: 0 0 30px; place-items: center; overflow: hidden; border-radius: 50%; background: var(--surface-raised); color: var(--ink-3); }
+.chat-mention-autocomplete__avatar img { width: 100%; height: 100%; object-fit: cover; }
+.chat-message__reply-quote { display: grid; width: 100%; min-width: 0; gap: 2px; margin: 0 0 7px; padding: 7px 9px; border: 0; border-radius: 9px; background: color-mix(in srgb, var(--primary) 8%, var(--surface)); color: var(--ink-2); text-align: left; }
+.chat-message--own .chat-message__reply-quote { background: color-mix(in srgb, var(--primary) 11%, transparent); }
+.chat-message__reply-quote strong { color: var(--primary); font-size: max(12px, calc(var(--type-metadata) * var(--text-scale, 1))); font-weight: 650; }
+.chat-message__reply-quote span { overflow: hidden; font-size: max(12px, calc(var(--type-metadata) * var(--text-scale, 1))); text-overflow: ellipsis; white-space: nowrap; }
+.chat-message__actions button { border: 0; border-radius: 9px; box-shadow: 0 3px 12px color-mix(in srgb, var(--ink) 12%, transparent); }
+.chat-message__actions button:first-child:hover { background: var(--primary-soft); color: var(--primary); }
+.chat-message.is-actions-open, .chat-message:focus-visible { outline: 0; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--focus) 55%, transparent); }
+.request-panel { display: grid; width: min(100%, 600px); gap: 12px; margin: auto; padding: clamp(18px, 4vw, 30px); border-radius: 18px; background: var(--surface-raised); text-align: left; }
+.request-panel > p { margin: 0; }
+.request-panel > div { justify-content: flex-end; }
+.request-panel blockquote { max-width: none; margin: 0; padding: 12px 14px; border: 0; border-radius: 12px; background: var(--surface); overflow-wrap: anywhere; }
+.request-composer { width: 100%; max-width: none; align-items: stretch; flex-direction: column; margin: 0; padding: 0; background: transparent; }
+.request-composer textarea { min-height: 84px; background: var(--surface); }
+.request-composer .button { width: 100%; min-height: 44px; padding: 0 14px; }
+.conversation-row small { display: -webkit-box; overflow: hidden; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+@media (max-width: 700px) {
+  .request-panel { align-self: flex-start; width: 100%; gap: 10px; margin: 12px auto; padding: 16px; border-radius: 15px; }
+  .request-panel > .request-panel__actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .request-panel__actions .button { min-width: 0; padding-inline: 10px; }
+  .chat-composer { gap: 6px 8px; padding: 9px 10px max(9px, env(safe-area-inset-bottom)); }
+  .chat-replying-to small { max-width: min(72vw, 420px); }
+}

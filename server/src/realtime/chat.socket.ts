@@ -286,6 +286,11 @@ export function createChatSocketServer(httpServer: HttpServer) {
         if (!result.duplicate) {
           updateTyping(socket, false);
           io.to('global').emit('chat:message', result.message);
+          if (result.message.mentions?.length) {
+            void import('../services/chat-mention-notification.service.js')
+              .then(({ notifyGlobalChatMentions }) => notifyGlobalChatMentions(result.message))
+              .catch((error: unknown) => console.warn('[Global chat mention notification failed]', { reason: error instanceof Error ? error.name : 'unknown' }));
+          }
         }
         ack({ ok: true, message: result.message });
       } catch (error) {

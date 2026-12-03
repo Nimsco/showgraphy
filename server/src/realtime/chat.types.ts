@@ -5,6 +5,8 @@ export type ChatMessagePayload = {
   username: string;
   avatar: string;
   text: string;
+  mentions: Array<{ id: string; username: string; avatar: string }>;
+  replyTo: { id: string; username: string; text: string } | null;
   createdAt: string;
   deletedAt: string | null;
 };

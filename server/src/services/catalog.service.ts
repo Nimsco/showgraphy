@@ -1,4 +1,5 @@
 import { env } from '../config/env.js';
+import { canonicalMediaCategories, mediaCategoryMongoFilter, type MediaCategory } from '../constants/media-categories.js';
 import { MediaTitle } from '../models/index.js';
 import { HttpError } from '../utils/http.js';
 
@@ -71,7 +72,7 @@ function imageUrl(path: string | null | undefined, size: 'w342' | 'w500' | 'orig
 }
 
 function tmdbCategories(item: TmdbItem, mediaType: 'movie' | 'series'): string[] {
-  const categories = [mediaType === 'movie' ? 'movies' : 'tv-shows'];
+  const categories = [mediaType === 'movie' ? 'movies' : 'series'];
   const language = item.original_language?.toLowerCase();
   const origin = (item.origin_country ?? []).map((country) => country.toUpperCase());
   const anime = item.genre_ids?.includes(16) && language === 'ja';
@@ -79,9 +80,6 @@ function tmdbCategories(item: TmdbItem, mediaType: 'movie' | 'series'): string[]
   if (!anime && origin.includes('KR')) categories.push('k-dramas');
   if (!anime && origin.includes('CN')) categories.push('c-dramas');
   if (!anime && origin.includes('JP')) categories.push('j-dramas');
-  if (origin.includes('TH')) categories.push('thai-dramas');
-  if (item.genre_ids?.includes(99)) categories.push('documentaries');
-  if (item.genre_ids?.includes(10764)) categories.push('reality-shows');
   return categories;
 }
 
@@ -113,9 +111,9 @@ async function upsertTmdb(item: TmdbItem) {
   return MediaTitle.findOneAndUpdate({ 'providerIds.tmdb': String(item.id) }, { $set: sourceFields }, { new: true, upsert: true, setDefaultsOnInsert: true });
 }
 
-async function searchTmdb(query: string, page: number) {
+async function searchTmdb(query: string, page: number, mediaType?: 'movie' | 'tv') {
   if (!env.TMDB_API_KEY && !env.TMDB_READ_ACCESS_TOKEN) return { items: [], totalPages: 0 };
-  const url = new URL('https://api.themoviedb.org/3/search/multi');
+  const url = new URL(`https://api.themoviedb.org/3/search/${mediaType ?? 'multi'}`);
   url.searchParams.set('query', query);
   url.searchParams.set('include_adult', 'false');
   url.searchParams.set('page', String(page));
@@ -123,7 +121,7 @@ async function searchTmdb(query: string, page: number) {
   const response = await fetch(url, { headers: env.TMDB_READ_ACCESS_TOKEN ? { Authorization: `Bearer ${env.TMDB_READ_ACCESS_TOKEN}` } : {} });
   if (!response.ok) throw new HttpError(response.status === 429 ? 429 : 502, response.status === 429 ? 'The catalog is busy. Try again shortly.' : 'The catalog could not be reached.');
   const payload = await response.json() as TmdbResponse;
-  const items = await Promise.all((payload.results ?? []).map(upsertTmdb));
+  const items = await Promise.all((payload.results ?? []).map((item) => upsertTmdb({ ...item, media_type: item.media_type ?? mediaType })));
   return { items: items.filter((item): item is NonNullable<typeof item> => Boolean(item)), totalPages: payload.total_pages ?? 0 };
 }
 
@@ -137,7 +135,7 @@ async function upsertAniList(item: AniListMedia) {
     alternativeTitles: [item.title.english, item.title.romaji, item.title.native].filter((value): value is string => Boolean(value && value !== title)),
     mediaType: ['MOVIE', 'SPECIAL'].includes(item.format ?? '') ? 'movie' : 'series',
     formats: ['anime', String(item.format ?? '').toLowerCase()].filter(Boolean),
-    categories: ['anime', ['MOVIE', 'SPECIAL'].includes(item.format ?? '') ? 'movies' : 'tv-shows'],
+    categories: ['anime', ['MOVIE', 'SPECIAL'].includes(item.format ?? '') ? 'movies' : 'series'],
     countries: item.countryOfOrigin ? [item.countryOfOrigin] : [],
     genres: item.genres ?? [],
     synopsis: (item.description ?? '').replace(/<[^>]*>/g, ''),
@@ -181,31 +179,10 @@ async function trendingAniList(page: number) {
   return { items: items.filter((item): item is NonNullable<typeof item> => Boolean(item)), totalPages: payload.data?.Page?.pageInfo?.lastPage ?? 0 };
 }
 
-async function discoverTmdb(category: string | undefined, page: number) {
-  const country: Record<string, string> = { 'k-dramas': 'KR', 'c-dramas': 'CN', 'j-dramas': 'JP', 'thai-dramas': 'TH' };
-  if (category === 'documentaries') {
-    const discoverType = async (mediaType: 'movie' | 'tv') => {
-      const url = new URL(`https://api.themoviedb.org/3/discover/${mediaType}`);
-      url.searchParams.set('page', String(page));
-      url.searchParams.set('with_genres', '99');
-      if (!env.TMDB_READ_ACCESS_TOKEN) url.searchParams.set('api_key', env.TMDB_API_KEY!);
-      const response = await fetch(url, { headers: env.TMDB_READ_ACCESS_TOKEN ? { Authorization: `Bearer ${env.TMDB_READ_ACCESS_TOKEN}` } : {} });
-      if (!response.ok) throw new HttpError(response.status === 429 ? 429 : 502, response.status === 429 ? 'The catalog is busy. Try again shortly.' : 'The catalog could not be reached.');
-      return response.json() as Promise<TmdbResponse>;
-    };
-    const [movies, shows] = await Promise.all([discoverType('movie'), discoverType('tv')]);
-    const combined: TmdbItem[] = [];
-    for (let index = 0; index < Math.max(movies.results?.length ?? 0, shows.results?.length ?? 0); index += 1) {
-      const movie = movies.results?.[index];
-      const show = shows.results?.[index];
-      if (movie) combined.push({ ...movie, media_type: 'movie' });
-      if (show) combined.push({ ...show, media_type: 'tv' });
-    }
-    const items = await Promise.all(combined.map(upsertTmdb));
-    return { items: items.filter((item): item is NonNullable<typeof item> => Boolean(item && item.categories.includes('documentaries'))), totalPages: Math.max(movies.total_pages ?? 0, shows.total_pages ?? 0) };
-  }
+async function discoverTmdb(category: MediaCategory | undefined, page: number) {
+  const country: Partial<Record<MediaCategory, string>> = { 'k-dramas': 'KR', 'c-dramas': 'CN', 'j-dramas': 'JP' };
   const countryCode = category ? country[category] : undefined;
-  const type = category === 'movies' ? 'movie' : category === 'tv-shows' || countryCode ? 'tv' : 'all';
+  const type = category === 'movies' ? 'movie' : category === 'series' || countryCode ? 'tv' : 'all';
   const endpoint = countryCode ? `https://api.themoviedb.org/3/discover/tv` : `https://api.themoviedb.org/3/trending/${type}/week`;
   const url = new URL(endpoint);
   url.searchParams.set('page', String(page));
@@ -215,10 +192,10 @@ async function discoverTmdb(category: string | undefined, page: number) {
   if (!response.ok) throw new HttpError(response.status === 429 ? 429 : 502, response.status === 429 ? 'The catalog is busy. Try again shortly.' : 'The catalog could not be reached.');
   const payload = await response.json() as TmdbResponse;
   const items = await Promise.all((payload.results ?? []).map((item) => upsertTmdb({ ...item, media_type: item.media_type ?? (type === 'movie' ? 'movie' : 'tv') })));
-  return { items: items.filter((item): item is NonNullable<typeof item> => Boolean(item && (!category || item.categories.includes(category)))), totalPages: payload.total_pages ?? 0 };
+  return { items: items.filter((item): item is NonNullable<typeof item> => Boolean(item && (!category || canonicalMediaCategories(item.categories, item.mediaType).includes(category)))), totalPages: payload.total_pages ?? 0 };
 }
 
-export async function discoverCatalog(category: string | undefined, page: number) {
+export async function discoverCatalog(category: MediaCategory | undefined, page: number) {
   const cacheKey = `trending|${category ?? ''}|${page}`;
   const cached = searchCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
@@ -235,7 +212,7 @@ export async function discoverCatalog(category: string | undefined, page: number
     providerItems = result.items;
     totalPages = result.totalPages;
   }
-  const filter = category ? { categories: category } : {};
+  const filter = category ? mediaCategoryMongoFilter(category) : {};
   const pageSize = 18;
   const localItems = await MediaTitle.find(filter).select('title originalTitle alternativeTitles mediaType formats categories countries languages genres synopsis poster backdrop releaseDate runtime seasons totalEpisodes providerIds.tmdb providerIds.anilist tmdbRating tmdbVoteCount anilistAverageScore anilistMeanScore anilistPopularity communityRating communityRatingCount metadataSource').sort({ communityRatingCount: -1, updatedAt: -1 }).skip((page - 1) * pageSize).limit(pageSize).lean();
   const providerIds = new Set(providerItems.map((item) => String(item._id)));
@@ -313,15 +290,12 @@ export async function hydrateProviderTitle(titleId: string) {
       return title;
     }
     const details = await response.json() as TmdbDetails;
-    const categories = new Set(title.categories);
-    if (title.mediaType === 'movie') categories.add('movies');
-    else categories.add('tv-shows');
+    const categories = new Set(canonicalMediaCategories(title.categories, title.mediaType));
     const countries = details.origin_country ?? details.production_countries?.map((country) => country.iso_3166_1) ?? title.countries;
     const anime = categories.has('anime');
     if (!anime && countries?.includes('KR')) categories.add('k-dramas');
     if (!anime && countries?.includes('CN')) categories.add('c-dramas');
     if (!anime && countries?.includes('JP')) categories.add('j-dramas');
-    if (countries?.includes('TH')) categories.add('thai-dramas');
     return MediaTitle.findByIdAndUpdate(title._id, { $set: {
       ...(details.title || details.name ? { title: details.title || details.name } : {}),
       ...(details.original_title || details.original_name ? { originalTitle: details.original_title || details.original_name } : {}),
@@ -344,7 +318,7 @@ export async function hydrateProviderTitle(titleId: string) {
   }
 }
 
-export async function searchCatalog(query: string, category: string | undefined, page: number) {
+export async function searchCatalog(query: string, category: MediaCategory | undefined, page: number) {
   const cacheKey = `${query.toLocaleLowerCase()}|${category ?? ''}|${page}`;
   const cached = searchCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
@@ -354,13 +328,17 @@ export async function searchCatalog(query: string, category: string | undefined,
   const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const expression = new RegExp(escaped, 'i');
   const localQuery: Record<string, unknown> = { $or: [{ title: expression }, { originalTitle: expression }, { alternativeTitles: expression }] };
-  if (category) localQuery.categories = category;
+  if (category) Object.assign(localQuery, mediaCategoryMongoFilter(category));
   const local = await MediaTitle.find(localQuery).select('title originalTitle alternativeTitles mediaType formats categories countries languages genres synopsis poster backdrop releaseDate runtime seasons totalEpisodes providerIds.tmdb providerIds.anilist tmdbRating tmdbVoteCount anilistAverageScore anilistMeanScore anilistPopularity communityRating communityRatingCount metadataSource').sort({ communityRatingCount: -1, updatedAt: -1 }).skip((page - 1) * 20).limit(20).lean();
   const localTotal = await MediaTitle.countDocuments(localQuery);
-  const providerResult = configured ? (useAniList ? await searchAniList(query, page) : await searchTmdb(query, page)) : { items: [], totalPages: 0 };
+  const providerResult = configured ? (useAniList
+    ? await searchAniList(query, page)
+    : await searchTmdb(query, page, category === 'movies' ? 'movie' : category === 'series' ? 'tv' : undefined))
+    : { items: [], totalPages: 0 };
+  const providerItems = category ? providerResult.items.filter((item) => canonicalMediaCategories(item.categories, item.mediaType).includes(category)) : providerResult.items;
   const providerIds = new Set(providerResult.items.map((item) => String(item._id)));
   const value = {
-    items: [...providerResult.items, ...local.filter((item) => !providerIds.has(String(item._id)))],
+    items: [...providerItems, ...local.filter((item) => !providerIds.has(String(item._id)))],
     page,
     totalPages: Math.max(providerResult.totalPages, Math.ceil(localTotal / 20)),
     providers,

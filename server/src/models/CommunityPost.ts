@@ -29,7 +29,7 @@ const postSchema = new Schema({
   author: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   title: { type: String, trim: true, required: true, minlength: 1, maxlength: 180 },
   content: { type: String, trim: true, maxlength: 4000, default: '' },
-  categories: { type: [String], enum: COMMUNITY_CATEGORIES, default: ['general'] },
+  categories: { type: [String], enum: COMMUNITY_CATEGORIES, default: [] },
   category: { type: String, enum: ['discussion', 'question', 'recommendation', 'general'], default: 'general' },
   mediaReferences: { type: [referenceSchema], default: [] },
   images: { type: [imageSchema], default: [] },

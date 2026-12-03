@@ -12,6 +12,8 @@ const normalizedMessageText = z.string().transform((value) => value
 export const chatSendSchema = z.object({
   clientMessageId: z.string().uuid(),
   text: normalizedMessageText,
+  mentionIds: z.array(z.string().refine((value) => mongoose.isValidObjectId(value))).max(20).optional().default([]),
+  replyToId: z.string().refine((value) => mongoose.isValidObjectId(value)).optional(),
 });
 
 export const chatReportSchema = z.object({
@@ -26,6 +28,8 @@ type ChatMessageRecord = {
   username: string;
   avatar?: string;
   text: string;
+  mentions?: Array<{ userId: Types.ObjectId | string; username: string; avatar?: string }>;
+  replyTo?: { messageId: Types.ObjectId | string; username: string; text: string } | null;
   createdAt: Date;
   deletedAt?: Date | null;
 };
@@ -38,6 +42,8 @@ export function toChatMessagePayload(message: ChatMessageRecord): ChatMessagePay
     username: message.username,
     avatar: message.avatar ?? '',
     text: message.text,
+    mentions: (message.mentions ?? []).map((mention) => ({ id: String(mention.userId), username: mention.username, avatar: mention.avatar ?? '' })),
+    replyTo: message.replyTo ? { id: String(message.replyTo.messageId), username: message.replyTo.username, text: message.replyTo.text } : null,
     createdAt: new Date(message.createdAt).toISOString(),
     deletedAt: message.deletedAt ? new Date(message.deletedAt).toISOString() : null,
   };
@@ -58,9 +64,34 @@ export async function createChatMessage(input: {
   avatar: string;
   clientMessageId: string;
   text: string;
+  mentionIds?: string[];
+  replyToId?: string;
 }): Promise<{ message: ChatMessagePayload; duplicate: boolean }> {
+  const uniqueMentionIds = [...new Set(input.mentionIds ?? [])].filter((id) => id !== input.authorId);
+  let mentions: Array<{ userId: Types.ObjectId; username: string; avatar: string }> = [];
+  if (uniqueMentionIds.length) {
+    const { Block, User } = await import('../models/index.js');
+    const [people, blocked] = await Promise.all([
+      User.find({ _id: { $in: uniqueMentionIds }, accountStatus: 'active', profileVisibility: 'public' }).select('_id username avatar').lean(),
+      Block.exists({ $or: [
+        { blocker: input.authorId, blockedUser: { $in: uniqueMentionIds } },
+        { blockedUser: input.authorId, blocker: { $in: uniqueMentionIds } },
+      ] }),
+    ]);
+    const hasValidTextMention = (username: string) => new RegExp(`(^|[^a-z0-9_])@${username}(?=$|[^a-z0-9_])`, 'i').test(input.text);
+    if (blocked || people.length !== uniqueMentionIds.length || people.some((person) => !hasValidTextMention(person.username))) {
+      throw new HttpError(400, 'One or more selected mentions are unavailable or missing from your message.');
+    }
+    mentions = people.map((person) => ({ userId: new Types.ObjectId(String(person._id)), username: person.username, avatar: person.avatar ?? '' }));
+  }
+  let replyTo: { messageId: Types.ObjectId; username: string; text: string } | null = null;
+  if (input.replyToId) {
+    const repliedMessage = await ChatMessage.findOne({ _id: input.replyToId, deletedAt: null }).select('username text').lean() as { _id: Types.ObjectId; username: string; text: string } | null;
+    if (!repliedMessage) throw new HttpError(400, 'That message is no longer available to reply to.');
+    replyTo = { messageId: repliedMessage._id, username: repliedMessage.username, text: repliedMessage.text.slice(0, 1000) };
+  }
   try {
-    const message = await ChatMessage.create({ ...input, authorId: new Types.ObjectId(input.authorId) }) as unknown as ChatMessageRecord;
+    const message = await ChatMessage.create({ authorId: new Types.ObjectId(input.authorId), username: input.username, avatar: input.avatar, clientMessageId: input.clientMessageId, text: input.text, mentions, replyTo }) as unknown as ChatMessageRecord;
     return { message: toChatMessagePayload(message), duplicate: false };
   } catch (error) {
     if (!isDuplicateKey(error)) throw error;

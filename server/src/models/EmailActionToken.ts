@@ -5,6 +5,7 @@ const emailActionTokenSchema = new Schema({
   tokenHash: { type: String, required: true, unique: true },
   action: { type: String, enum: ['verify-email', 'password-reset'], required: true },
   expiresAt: { type: Date, required: true },
+  attempts: { type: Number, default: 0, min: 0, max: 5 },
   consumedAt: { type: Date, default: null },
 }, { timestamps: true, versionKey: false });
 
