@@ -4,32 +4,33 @@ import { CommunityPost } from '../models/CommunityPost.js';
 import { applyCommunityCategoryFilter, categoriesForCommunityPost, COMMUNITY_CATEGORIES, communityCategoriesSchema } from './community-categories.js';
 
 describe('community categories', () => {
-  it('keeps categories predefined and allows exactly one selected category', () => {
-    expect(COMMUNITY_CATEGORIES).toEqual(['general', 'anime', 'k-drama', 'c-drama', 'j-drama', 'movies', 'tv-series', 'western-series', 'animation', 'documentaries', 'other']);
+  it('keeps categories predefined and allows at most one selected category', () => {
+    expect(COMMUNITY_CATEGORIES).toEqual(['movies', 'series', 'anime', 'k-dramas', 'c-dramas', 'j-dramas']);
     expect(communityCategoriesSchema.safeParse(['anime']).success).toBe(true);
-    expect(communityCategoriesSchema.safeParse(['anime', 'tv-series']).success).toBe(false);
+    expect(communityCategoriesSchema.safeParse(['anime', 'series']).success).toBe(false);
     expect(communityCategoriesSchema.safeParse(['anime', 'anime']).success).toBe(false);
-    expect(communityCategoriesSchema.safeParse(['general', 'anime']).success).toBe(false);
+    expect(communityCategoriesSchema.safeParse([]).success).toBe(true);
+    expect(communityCategoriesSchema.safeParse(['general']).success).toBe(false);
     expect(communityCategoriesSchema.safeParse(['unlisted']).success).toBe(false);
   });
 
-  it('defaults new posts and legacy posts to General', async () => {
+  it('defaults new and legacy posts to no category', async () => {
     const post = new CommunityPost({ author: new mongoose.Types.ObjectId(), title: 'A discussion' });
-    expect(post.categories).toEqual(['general']);
+    expect(post.categories).toEqual([]);
     await expect(post.validate()).resolves.toBeUndefined();
-    expect(categoriesForCommunityPost(undefined)).toEqual(['general']);
-    expect(categoriesForCommunityPost([])).toEqual(['general']);
+    expect(categoriesForCommunityPost(undefined)).toEqual([]);
+    expect(categoriesForCommunityPost([])).toEqual([]);
   });
 
   it('adds indexed category filters without dropping existing query conditions', () => {
     const animeFilter: Record<string, unknown> = { deletedAt: null };
     applyCommunityCategoryFilter(animeFilter, 'anime');
-    expect(animeFilter.categories).toBe('anime');
+    expect(animeFilter.categories).toEqual({ $in: ['anime', 'animation'] });
 
-    const generalFilter: Record<string, unknown> = { $or: [{ title: /show/i }, { content: /show/i }] };
-    applyCommunityCategoryFilter(generalFilter, 'general');
-    expect(generalFilter.$and).toEqual([{ $or: [{ categories: 'general' }, { categories: { $exists: false } }] }]);
-    expect(generalFilter.$or).toEqual([{ title: /show/i }, { content: /show/i }]);
+    const seriesFilter: Record<string, unknown> = { $or: [{ title: /show/i }, { content: /show/i }] };
+    applyCommunityCategoryFilter(seriesFilter, 'series');
+    expect(seriesFilter.categories).toEqual({ $in: ['series', 'tv-shows', 'tv-series', 'western-series'] });
+    expect(seriesFilter.$or).toEqual([{ title: /show/i }, { content: /show/i }]);
   });
 
   it('indexes categories with creation time for filtered feeds', () => {

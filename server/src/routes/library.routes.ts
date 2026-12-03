@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import mongoose, { type PipelineStage } from 'mongoose';
 import { z } from 'zod';
+import { mediaCategoryMongoFilter, mediaCategorySchema } from '../constants/media-categories.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { MediaTitle, UserLibraryEntry, UserList } from '../models/index.js';
 import { getUserStatistics } from '../services/statistics.service.js';
@@ -38,12 +39,12 @@ libraryRouter.get('/', route(async (request, response) => {
   const { page, limit, skip } = pageParams(request.query as Record<string, unknown>);
   const status = request.query.status ? statusSchema.parse(request.query.status) : undefined;
   const sort = z.enum(['updated', 'added', 'title', 'release', 'rating']).default('updated').parse(request.query.sort);
-  const category = typeof request.query.category === 'string' ? request.query.category.trim().toLowerCase() : undefined;
+  const category = typeof request.query.category === 'string' ? mediaCategorySchema.parse(request.query.category.trim().toLowerCase()) : undefined;
   const query = typeof request.query.q === 'string' ? request.query.q.trim().slice(0, 100) : '';
   const match: Record<string, unknown> = { userId: request.auth!.userId };
   if (status) match.status = status;
   const afterLookup: PipelineStage[] = [];
-  if (category) afterLookup.push({ $match: { 'title.categories': category } });
+  if (category) afterLookup.push({ $match: mediaCategoryMongoFilter(category, 'title.categories', 'title.mediaType') });
   if (query) {
     const expression = new RegExp(escapeRegex(query), 'i');
     afterLookup.push({ $match: { $or: [{ 'title.title': expression }, { 'title.originalTitle': expression }, { 'title.alternativeTitles': expression }] } });

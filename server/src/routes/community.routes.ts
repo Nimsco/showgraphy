@@ -76,7 +76,7 @@ const pollSchema = pollDefinitionSchema.optional();
 const createSchema = z.object({
   title: z.string().trim().min(1, 'Add a post title.').max(180),
   content: z.string().trim().max(4000).default(''),
-  categories: communityCategoriesSchema.default(['general']),
+  categories: communityCategoriesSchema.default([]),
   titleIds: z.array(z.string().refine(validId)).max(8).default([]),
   images: z.array(z.object({ publicId: z.string().trim().min(1).max(220), version: z.number().int().positive() })).max(4).refine((images) => new Set(images.map((image) => image.publicId)).size === images.length, 'An image can only be attached once.').default([]),
   mentionIds: z.array(z.string().refine(validId)).max(20).default([]),

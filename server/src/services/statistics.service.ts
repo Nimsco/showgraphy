@@ -1,5 +1,6 @@
 import type { Types } from 'mongoose';
 import { UserLibraryEntry } from '../models/index.js';
+import { MEDIA_CATEGORIES } from '../constants/media-categories.js';
 
 export async function getUserStatistics(userId: Types.ObjectId) {
   type AggregateRow = {
@@ -11,6 +12,16 @@ export async function getUserStatistics(userId: Types.ObjectId) {
     { $match: { userId } },
     { $lookup: { from: 'mediatitles', localField: 'titleId', foreignField: '_id', as: 'title' } },
     { $unwind: '$title' },
+    { $set: { categoryTags: { $setUnion: [
+      { $map: { input: { $ifNull: ['$title.categories', []] }, as: 'category', in: { $switch: { branches: [
+        { case: { $in: ['$$category', ['movies', 'series', 'tv-shows', 'tv-series', 'western-series']] }, then: { $cond: [{ $eq: ['$title.mediaType', 'movie'] }, 'movies', 'series'] } },
+        { case: { $eq: ['$$category', 'animation'] }, then: 'anime' },
+        { case: { $eq: ['$$category', 'k-drama'] }, then: 'k-dramas' },
+        { case: { $eq: ['$$category', 'c-drama'] }, then: 'c-dramas' },
+        { case: { $eq: ['$$category', 'j-drama'] }, then: 'j-dramas' },
+      ], default: '$$category' } } } },
+      [{ $cond: [{ $eq: ['$title.mediaType', 'movie'] }, 'movies', 'series'] }],
+    ] } } },
     { $facet: {
       summary: [{ $group: {
         _id: null,
@@ -31,10 +42,9 @@ export async function getUserStatistics(userId: Types.ObjectId) {
         ] } },
       } }],
       categories: [
-        { $match: { 'title.categories': { $in: ['movies', 'tv-shows', 'k-dramas', 'c-dramas', 'j-dramas', 'thai-dramas', 'anime'] } } },
-        { $unwind: '$title.categories' },
-        { $match: { 'title.categories': { $in: ['movies', 'tv-shows', 'k-dramas', 'c-dramas', 'j-dramas', 'thai-dramas', 'anime'] } } },
-        { $group: { _id: '$title.categories', count: { $sum: 1 } } },
+        { $unwind: '$categoryTags' },
+        { $match: { categoryTags: { $in: [...MEDIA_CATEGORIES] } } },
+        { $group: { _id: '$categoryTags', count: { $sum: 1 } } },
         { $sort: { count: -1 } },
       ],
       months: [{ $match: { status: 'completed', completedAt: { $type: 'date' } } }, { $group: { _id: { $dateToString: { format: '%Y-%m', date: '$completedAt' } }, count: { $sum: 1 } } }, { $sort: { _id: 1 } }, { $limit: 24 }],

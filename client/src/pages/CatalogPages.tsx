@@ -7,6 +7,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { z } from 'zod';
 import { Button, ConfirmDialog, EmptyState, FieldError, LoadingLine, MediaCard, PageHeading, Poster } from '../components/ui';
 import { apiRequest } from '../lib/api';
+import { canonicalMediaCategories, MEDIA_CATEGORIES, type MediaCategory } from '../lib/media-categories';
 import { useAuth } from '../contexts/AuthContext';
 import type { LibraryEntry, MediaTitle, UserList, WatchStatus } from '../types';
 
@@ -14,7 +15,6 @@ const TitleDiscussions = lazy(() => import('./CommunityPages').then(({ TitleDisc
 
 type Page<T> = { items: T[]; total: number; page: number; limit: number };
 type SearchResult = Page<MediaTitle> & { totalPages: number; providers: { tmdb: boolean; anilist: boolean }; searchConfigured: boolean };
-const categories = ['movies', 'tv-shows', 'anime', 'k-dramas', 'c-dramas', 'j-dramas', 'thai-dramas', 'western-tv', 'documentaries', 'reality-shows', 'other'];
 const statuses: Array<{ value: WatchStatus; label: string }> = [
   { value: 'completed', label: 'Completed' }, { value: 'watching', label: 'Watching' },
   { value: 'planned', label: 'Plan to watch' }, { value: 'on-hold', label: 'On hold' }, { value: 'dropped', label: 'Dropped' },
@@ -22,6 +22,9 @@ const statuses: Array<{ value: WatchStatus; label: string }> = [
 
 function titlePath(title: MediaTitle) { return `/app/title/${title._id}`; }
 function ratingChoice(value: number | null | undefined) { return value == null ? '' : (Math.round(Math.min(10, Math.max(1, value)) * 2) / 2).toFixed(1); }
+function categoryLabels(categories: string[] | undefined, mediaType: 'movie' | 'series') {
+  return canonicalMediaCategories(categories, mediaType).map((key) => MEDIA_CATEGORIES.find((item) => item.key === key)?.label ?? '').filter(Boolean);
+}
 const ratingOptions = Array.from({ length: 19 }, (_, index) => (1 + index * 0.5).toFixed(1));
 
 function PageControls({ page, totalPages, onChange }: { page: number; totalPages: number; onChange: (page: number) => void }) {
@@ -53,11 +56,16 @@ type ManualInput = z.input<typeof manualSchema>;
 type ManualValues = z.output<typeof manualSchema>;
 
 function ManualTitleDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (title: MediaTitle) => void }) {
-  const form = useForm<ManualInput, unknown, ManualValues>({ resolver: zodResolver(manualSchema), defaultValues: { mediaType: 'series', categories: ['tv-shows'], totalEpisodes: 0, synopsis: '', poster: '' } });
+  const form = useForm<ManualInput, unknown, ManualValues>({ resolver: zodResolver(manualSchema), defaultValues: { mediaType: 'series', categories: ['series'], totalEpisodes: 0, synopsis: '', poster: '' } });
   const [requestError, setRequestError] = useState('');
   const [busy, setBusy] = useState(false);
-  const toggleCategory = (category: string) => {
+  const toggleCategory = (category: MediaCategory) => {
     const selected = form.getValues('categories');
+    if (category === 'movies' || category === 'series') {
+      form.setValue('mediaType', category === 'movies' ? 'movie' : 'series');
+      form.setValue('categories', [category, ...selected.filter((item) => item !== 'movies' && item !== 'series')], { shouldValidate: true });
+      return;
+    }
     form.setValue('categories', selected.includes(category) ? selected.filter((item) => item !== category) : [...selected, category], { shouldValidate: true });
   };
   async function submit(values: ManualValues) {
@@ -68,7 +76,7 @@ function ManualTitleDialog({ onClose, onCreated }: { onClose: () => void; onCrea
         title: values.title,
         originalTitle: values.originalTitle || undefined,
         mediaType: values.mediaType,
-        categories: values.categories,
+        categories: [...new Set([values.mediaType === 'movie' ? 'movies' : 'series', ...values.categories.filter((item) => item !== 'movies' && item !== 'series')])],
         genres: values.genresText?.split(',').map((genre) => genre.trim()).filter(Boolean) ?? [],
         releaseDate: values.releaseDate || undefined,
         totalEpisodes: values.mediaType === 'series' ? values.totalEpisodes : undefined,
@@ -87,9 +95,9 @@ function ManualTitleDialog({ onClose, onCreated }: { onClose: () => void; onCrea
       <form className="manual-form" onSubmit={form.handleSubmit(submit)} noValidate>
         <label>Title<input autoFocus {...form.register('title')} placeholder="Title name" /><FieldError>{form.formState.errors.title?.message}</FieldError></label>
         <label>Original title, if different<input {...form.register('originalTitle')} placeholder="Original language title" /></label>
-        <div className="form-two-col"><label>Format<select {...form.register('mediaType')}><option value="movie">Movie</option><option value="series">Series</option></select></label><label>Release date<input type="date" {...form.register('releaseDate')} /></label></div>
+        <div className="form-two-col"><label>Format<select {...form.register('mediaType', { onChange: (event) => { const base = event.target.value === 'movie' ? 'movies' : 'series'; const selected = form.getValues('categories'); form.setValue('categories', [base, ...selected.filter((item) => item !== 'movies' && item !== 'series')], { shouldValidate: true }); } })}><option value="movie">Movie</option><option value="series">Series</option></select></label><label>Release date<input type="date" {...form.register('releaseDate')} /></label></div>
         {form.watch('mediaType') === 'series' && <label>Total episodes<input type="number" min={0} max={10000} {...form.register('totalEpisodes')} /></label>}
-        <fieldset className="category-fieldset"><legend>Categories</legend><div className="category-checkboxes">{categories.map((category) => <label key={category}><input type="checkbox" checked={form.watch('categories').includes(category)} onChange={() => toggleCategory(category)} /><span>{category.replaceAll('-', ' ')}</span></label>)}</div><FieldError>{form.formState.errors.categories?.message}</FieldError></fieldset>
+        <fieldset className="category-fieldset"><legend>Categories</legend><div className="category-checkboxes">{MEDIA_CATEGORIES.map((category) => <label key={category.key}><input type="checkbox" checked={form.watch('categories').includes(category.key)} onChange={() => toggleCategory(category.key)} /><span>{category.label}</span></label>)}</div><FieldError>{form.formState.errors.categories?.message}</FieldError></fieldset>
         <label>Genres, separated by commas<input {...form.register('genresText')} placeholder="Drama, mystery" /></label>
         <label>Poster URL, optional<input type="url" {...form.register('poster')} placeholder="https://…" /><FieldError>{form.formState.errors.poster?.message}</FieldError></label>
         <label>Short description<textarea rows={3} {...form.register('synopsis')} placeholder="What do you want to remember?" /></label>
@@ -123,13 +131,13 @@ export function DiscoverPage() {
   const activeQuery = debounced.length >= 2 ? query : discoverQuery;
   const results = activeQuery.data?.items ?? [];
   return <div className="page-wrap catalog-page">
-    <PageHeading eyebrow="Explore at your own pace" title="Find the next story." description="Search films, anime, dramas, and series. The catalog runs through configured providers, and you can add a title yourself if it is missing." action={<Button variant="outline" onClick={() => setManualOpen(true)}><Plus size={16} /> Add manually</Button>} />
+    <PageHeading eyebrow="Explore at your own pace" title="Find the next story." description="Search movies, anime, and TV or web series. The catalog runs through configured providers, and you can add a title yourself if it is missing." action={<Button variant="outline" onClick={() => setManualOpen(true)}><Plus size={16} /> Add manually</Button>} />
     <section className="search-workspace" aria-label="Search the catalog">
       <form className="catalog-search" role="search" onSubmit={(event: FormEvent) => { event.preventDefault(); setDebounced(term.trim()); }}>
         <Search size={20} /><label className="visually-hidden" htmlFor="catalog-query">Search titles</label><input id="catalog-query" type="search" value={term} onChange={(event) => setTerm(event.target.value)} placeholder="Title, original name, or language…" autoComplete="off" /><kbd>/</kbd>
         {term && <button type="button" aria-label="Clear search" onClick={() => { setTerm(''); setDebounced(''); }}><X size={17} /></button>}
       </form>
-      <div className="filter-row"><span><SlidersHorizontal size={15} /> Filter by kind</span><div className="filter-chips"><button className={!category ? 'is-selected' : ''} onClick={() => setCategory('')}>Everything</button>{['movies', 'anime', 'k-dramas', 'c-dramas', 'j-dramas', 'documentaries'].map((item) => <button key={item} className={category === item ? 'is-selected' : ''} onClick={() => setCategory(category === item ? '' : item)}>{item.replaceAll('-', ' ')}</button>)}</div></div>
+      <div className="filter-row"><span><SlidersHorizontal size={15} /> Filter by kind</span><div className="filter-chips"><button className={!category ? 'is-selected' : ''} onClick={() => setCategory('')}>Everything</button>{MEDIA_CATEGORIES.map((item) => <button key={item.key} className={category === item.key ? 'is-selected' : ''} onClick={() => setCategory(category === item.key ? '' : item.key)}>{item.label}</button>)}</div></div>
     </section>
     <div className="results-heading"><p>{debounced.length < 2 ? category ? `Trending ${category.replaceAll('-', ' ')}` : 'Popular this week' : activeQuery.isFetching ? 'Looking through the catalog…' : `${activeQuery.data?.items.length ?? 0} titles found`}</p>{activeQuery.data?.page && activeQuery.data.totalPages > 1 && <span>Page {activeQuery.data.page} of {activeQuery.data.totalPages}</span>}</div>
     {activeQuery.isLoading || activeQuery.isFetching ? <LoadingLine label={debounced.length < 2 ? 'Finding popular titles' : 'Searching the catalog'} /> : activeQuery.error ? <EmptyState title="The catalog is having trouble" description={activeQuery.error instanceof Error ? activeQuery.error.message : 'Try again in a moment, or add the title manually.'} action={<Button variant="outline" onClick={() => void activeQuery.refetch()}>Try again</Button>} /> : results.length ? <><div className="media-grid media-grid--search">{results.map((title) => <MediaCard title={title} key={title._id} to={titlePath(title)} />)}</div><PageControls page={activeQuery.data?.page ?? 1} totalPages={activeQuery.data?.totalPages ?? 1} onChange={setPage} /></> : <EmptyState title={activeQuery.data?.searchConfigured === false ? 'Catalog search is not configured' : debounced.length < 2 ? 'Nothing trending yet' : 'No titles matched that search'} description={activeQuery.data?.searchConfigured === false ? 'Configure the provider for this category on the server, or create a manual title and keep tracking.' : 'Try another language or a shorter title. You can also add a title manually.'} action={<Button onClick={() => setManualOpen(true)}><Plus size={16} /> Add a title manually</Button>} />}
@@ -150,7 +158,7 @@ function LibraryEntryCard({ entry, onChange, onRemove }: { entry: LibraryEntry; 
   }
   return <article className="library-entry">
     <Link to={titlePath(entry.titleId)} className="library-entry__poster"><Poster title={entry.titleId} /></Link>
-    <div className="library-entry__main"><div className="library-entry__heading"><div><p className="eyebrow">{entry.titleId.releaseDate?.slice(0, 4) || (entry.titleId.mediaType === 'movie' ? 'Movie' : 'Series')} · {entry.titleId.mediaType === 'movie' ? 'Film' : 'Series'}</p><h2><Link to={titlePath(entry.titleId)}>{entry.titleId.title}</Link></h2><p className="media-card__meta">{entry.titleId.categories?.map((item) => item.replaceAll('-', ' ')).join(' · ')}</p></div><label className="status-select-label"><span className="visually-hidden">Status for {entry.titleId.title}</span><select value={entry.status} onChange={(event) => void onChange(entry._id, { status: event.target.value })}>{statuses.map((status) => <option key={status.value} value={status.value}>{status.label}</option>)}</select></label><Button type="button" variant="outline" className="library-remove" onClick={() => void onRemove(entry)} aria-label={`Remove ${entry.titleId.title} from your library`}><Trash2 size={14} /><span>Remove</span></Button></div>
+    <div className="library-entry__main"><div className="library-entry__heading"><div><p className="eyebrow">{entry.titleId.releaseDate?.slice(0, 4) || (entry.titleId.mediaType === 'movie' ? 'Movie' : 'Series')} · {entry.titleId.mediaType === 'movie' ? 'Film' : 'Series'}</p><h2><Link to={titlePath(entry.titleId)}>{entry.titleId.title}</Link></h2><p className="media-card__meta">{categoryLabels(entry.titleId.categories, entry.titleId.mediaType).join(' · ')}</p></div><label className="status-select-label"><span className="visually-hidden">Status for {entry.titleId.title}</span><select value={entry.status} onChange={(event) => void onChange(entry._id, { status: event.target.value })}>{statuses.map((status) => <option key={status.value} value={status.value}>{status.label}</option>)}</select></label><Button type="button" variant="outline" className="library-remove" onClick={() => void onRemove(entry)} aria-label={`Remove ${entry.titleId.title} from your library`}><Trash2 size={14} /><span>Remove</span></Button></div>
       {entry.titleId.mediaType === 'series' && <form className="progress-edit" onSubmit={saveProgress}><label>Episodes watched <input type="number" min={0} max={entry.titleId.totalEpisodes || 10000} value={episodes} disabled={entry.status === 'completed'} onChange={(event) => setEpisodes(Number(event.target.value))} /></label>{entry.titleId.totalEpisodes ? <span>of {entry.titleId.totalEpisodes}</span> : null}{entry.status === 'completed' ? <span>Complete</span> : <Button type="submit" variant="outline"><Check size={14} /> Save progress</Button>}<span role="status">{message}</span></form>}
       {entry.notes && <p className="library-note">{entry.notes}</p>}
     </div>
@@ -201,7 +209,7 @@ export function LibraryPage() {
     <section className="library-controls" aria-label="Filter library">
       <label className="library-search"><Search size={17} /><span className="visually-hidden">Search your library</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search your titles" /></label>
       <label><span className="visually-hidden">Filter by status</span><select value={status} onChange={(event) => chooseStatus(event.target.value)}><option value="">All statuses</option>{statuses.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
-      <label><span className="visually-hidden">Filter by category</span><select value={category} onChange={(event) => setCategory(event.target.value)}><option value="">All categories</option>{categories.map((item) => <option key={item} value={item}>{item.replaceAll('-', ' ')}</option>)}</select></label>
+      <label><span className="visually-hidden">Filter by category</span><select value={category} onChange={(event) => setCategory(event.target.value)}><option value="">All categories</option>{MEDIA_CATEGORIES.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label>
     </section>
     <div className="results-heading"><p>{result.data ? `${result.data.total} ${result.data.total === 1 ? 'title' : 'titles'} in this view` : 'Your personal collection'}</p><Link to="/app/collections" className="inline-arrow">Open collections <ArrowRight size={14} /></Link></div>
     {changeError && <p className="form-alert" role="alert">{changeError}</p>}
@@ -319,7 +327,7 @@ export function TitlePage() {
       <section className="title-hero">
         <Poster title={item} size="large" />
         <div className="title-hero__copy"><p className="eyebrow">{item.metadataSource === 'manual' ? 'Added by you' : item.mediaType === 'movie' ? 'Film' : 'Series'}{year ? ` · ${year}` : ''}</p><h1>{item.title}</h1>{item.originalTitle && item.originalTitle !== item.title && <p className="original-title">{item.originalTitle}</p>}
-          <div className="title-tags">{item.categories?.map((tag) => <span key={tag}>{tag.replaceAll('-', ' ')}</span>)}{item.genres?.slice(0, 4).map((tag) => <span key={tag}>{tag}</span>)}</div>
+          <div className="title-tags">{categoryLabels(item.categories, item.mediaType).map((tag) => <span key={tag}>{tag}</span>)}{item.genres?.slice(0, 4).map((tag) => <span key={tag}>{tag}</span>)}</div>
           <p className="title-synopsis">{item.synopsis || 'No description has been added for this title yet.'}</p>
           <div className="title-facts">{item.mediaType === 'series' && item.totalEpisodes ? <span>{item.totalEpisodes} episodes</span> : null}{item.seasons ? <span>{item.seasons} seasons</span> : null}{item.runtime ? <span>{item.runtime} min</span> : null}{item.countries?.map((country) => <span key={country}>{country}</span>)}</div>
           <div className="title-actions">{libraryEntry ? <label className="status-select-label"><span>Status in your library</span><select value={libraryEntry.status} onChange={(event) => void updateLibrary({ status: event.target.value })}>{statuses.map((status) => <option key={status.value} value={status.value}>{status.label}</option>)}</select></label> : <Button onClick={() => void updateLibrary({ status: 'watching' })}><Plus size={16} /> Add to library</Button>}

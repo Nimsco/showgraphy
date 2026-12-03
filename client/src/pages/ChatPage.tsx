@@ -1,8 +1,10 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { io, type Socket } from 'socket.io-client';
 import { Link } from 'react-router-dom';
-import { Flag, MessageCircle, Send, Trash2, UserRound, Wifi, WifiOff, X } from 'lucide-react';
+import { CornerUpLeft, Flag, MessageCircle, Send, Trash2, UserRound, Wifi, WifiOff, X } from 'lucide-react';
 import { Button, LoadingLine } from '../components/ui';
+import { MentionText } from '../components/MentionText';
 import { useAuth } from '../contexts/AuthContext';
 import { apiRequest, getAccessToken, refreshAccessTokenStatus } from '../lib/api';
 import type { ChatAck, ChatClientToServerEvents, ChatMessage, ChatPage, ChatServerToClientEvents, ChatTypingEvent } from '../types/chat';
@@ -10,8 +12,13 @@ import type { ChatAck, ChatClientToServerEvents, ChatMessage, ChatPage, ChatServ
 type ChatSocket = Socket<ChatServerToClientEvents, ChatClientToServerEvents>;
 type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'session-expired';
 type ReportReason = 'spam' | 'harassment' | 'hate-speech' | 'other';
+type Person = { id?: string; _id?: string; username: string; avatar?: string };
+type PeoplePage = { items: Person[] };
 const MESSAGE_LIMIT = 1000;
 const HISTORY_PAGE_SIZE = 50;
+function hasMention(text: string, username: string) {
+  return new RegExp(`(^|[^a-z0-9_])@${username}(?=$|[^a-z0-9_])`, 'i').test(text);
+}
 
 function socketUrl() {
   const configured = import.meta.env.VITE_SOCKET_URL;
@@ -53,6 +60,9 @@ export function GlobalChatPage() {
   const [onlineCount, setOnlineCount] = useState(0);
   const [typingNames, setTypingNames] = useState<string[]>([]);
   const [draft, setDraft] = useState('');
+  const [selectedMentions, setSelectedMentions] = useState<Person[]>([]);
+  const [mentionQueryText, setMentionQueryText] = useState('');
+  const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
   const [sending, setSending] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -70,12 +80,19 @@ export function GlobalChatPage() {
   const [activeMessageActions, setActiveMessageActions] = useState<string | null>(null);
   const socketRef = useRef<ChatSocket | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const stickToBottomRef = useRef(true);
   const scrollRestoreRef = useRef<{ height: number; top: number } | null>(null);
   const pendingMessageRef = useRef<{ text: string; id: string } | null>(null);
   const typingTimersRef = useRef<Map<string, number>>(new Map());
   const typingSelfRef = useRef(false);
   const messageActionTimerRef = useRef<number | null>(null);
+  const mentionMatch = mentionQueryText.match(/(?:^|\s)@([a-zA-Z0-9_]{0,24})$/);
+  const mentionQuery = useQuery({
+    queryKey: ['global-chat-mention', mentionMatch?.[1]],
+    queryFn: () => apiRequest<PeoplePage>(`/social/people?q=${encodeURIComponent(mentionMatch?.[1] ?? '')}&limit=5`),
+    enabled: Boolean(mentionMatch),
+  });
 
   useEffect(() => () => {
     if (messageActionTimerRef.current) window.clearTimeout(messageActionTimerRef.current);
@@ -272,6 +289,7 @@ export function GlobalChatPage() {
   }
 
   function toggleMessageActions(event: KeyboardEvent<HTMLElement>, messageId: string) {
+    if (event.target instanceof Element && event.target.closest('button, a')) return;
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       setActiveMessageActions((current) => current === messageId ? null : messageId);
@@ -280,6 +298,10 @@ export function GlobalChatPage() {
 
   function updateDraft(value: string) {
     setDraft(value);
+    if (value !== draft) pendingMessageRef.current = null;
+    const caret = composerRef.current?.selectionStart ?? value.length;
+    setMentionQueryText(value.slice(0, caret));
+    setSelectedMentions((current) => current.filter((person) => hasMention(value, person.username)));
     const socket = socketRef.current;
     if (!socket?.connected) return;
     if (value.trim() && !typingSelfRef.current) {
@@ -301,6 +323,25 @@ export function GlobalChatPage() {
     }
   }
 
+  function selectMention(person: Person) {
+    const next = draft.replace(/(?:^|\s)@([a-zA-Z0-9_]{0,24})$/, (match) => `${match.startsWith(' ') ? ' ' : ''}@${person.username} `);
+    setSelectedMentions((current) => [...current.filter((item) => item.username !== person.username), person]);
+    updateDraft(next);
+    setMentionQueryText('');
+    window.requestAnimationFrame(() => {
+      composerRef.current?.focus();
+      composerRef.current?.setSelectionRange(next.length, next.length);
+    });
+  }
+
+  function beginReply(message: ChatMessage) {
+    if (message.deletedAt) return;
+    pendingMessageRef.current = null;
+    setReplyingTo(message);
+    setActiveMessageActions(null);
+    composerRef.current?.focus();
+  }
+
   function sendMessage(event?: FormEvent) {
     event?.preventDefault();
     const text = draft.replace(/\r\n?/g, '\n').trim();
@@ -313,7 +354,9 @@ export function GlobalChatPage() {
       pending = { text, id: crypto.randomUUID() };
       pendingMessageRef.current = pending;
     }
-    socket.timeout(8_000).emit('chat:send', { clientMessageId: pending.id, text }, (timeoutError, result: ChatAck) => {
+    const mentionIds = selectedMentions.map((person) => String(person.id ?? person._id)).filter(Boolean);
+    const replyToId = replyingTo?.id;
+    socket.timeout(8_000).emit('chat:send', { clientMessageId: pending.id, text, mentionIds, ...(replyToId ? { replyToId } : {}) }, (timeoutError, result: ChatAck) => {
       setSending(false);
       if (timeoutError) {
         setError('The send timed out. Your message is still here; try sending it again.');
@@ -324,7 +367,12 @@ export function GlobalChatPage() {
         return;
       }
       appendMessages([result.message]);
-      if (draft.trim() === text) updateDraft('');
+      if (draft.trim() === text) {
+        updateDraft('');
+        setSelectedMentions([]);
+        setMentionQueryText('');
+        setReplyingTo(null);
+      }
       pendingMessageRef.current = null;
       setNotice('Message sent.');
       window.setTimeout(() => setNotice(''), 1800);
@@ -334,6 +382,11 @@ export function GlobalChatPage() {
   function onComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
+      const firstSuggestion = mentionMatch && mentionQuery.data?.items[0];
+      if (firstSuggestion) {
+        selectMention(firstSuggestion);
+        return;
+      }
       sendMessage();
     }
   }
@@ -394,12 +447,12 @@ export function GlobalChatPage() {
         {(loadingOlder || hasOlder) && <div className="chat-history-control">{loadingOlder ? <span>Loading older messages…</span> : <button type="button" onClick={() => void loadOlderMessages()}>Load older messages</button>}</div>}
         {loadingHistory && !messages.length ? <LoadingLine label="Opening the conversation" /> : !messages.length ? <div className="chat-empty"><MessageCircle size={22} /><h3>Start the conversation</h3><p>Say hello or share what’s on your watchlist.</p></div> : displayMessages.map(({ message, showDay, continues }) => <Fragment key={message.id}>
           {showDay && <div className="chat-date"><span>{dayLabel(message.createdAt)}</span></div>}
-          <article className={`chat-message${message.authorId === user?.id ? ' chat-message--own' : ''}${continues ? ' chat-message--continuation' : ''}${message.deletedAt ? ' chat-message--deleted' : ''}${activeMessageActions === message.id ? ' is-actions-open' : ''}`} tabIndex={0} aria-label={`Message from ${message.authorId === user?.id ? 'you' : `@${message.username}`}. Hold or press Enter to show actions.`} onPointerDown={(event) => startMessageActionPress(message.id, event)} onPointerUp={stopMessageActionPress} onPointerCancel={stopMessageActionPress} onPointerLeave={stopMessageActionPress} onContextMenu={(event) => event.preventDefault()} onKeyDown={(event) => toggleMessageActions(event, message.id)}>
+          <article id={`chat-message-${message.id}`} data-chat-message-id={message.id} className={`chat-message${message.authorId === user?.id ? ' chat-message--own' : ''}${continues ? ' chat-message--continuation' : ''}${message.deletedAt ? ' chat-message--deleted' : ''}${activeMessageActions === message.id ? ' is-actions-open' : ''}`} tabIndex={0} aria-label={`Message from ${message.authorId === user?.id ? 'you' : `@${message.username}`}. Hold or press Enter to show actions.`} onPointerDown={(event) => startMessageActionPress(message.id, event)} onPointerUp={stopMessageActionPress} onPointerCancel={stopMessageActionPress} onPointerLeave={stopMessageActionPress} onContextMenu={(event) => event.preventDefault()} onKeyDown={(event) => toggleMessageActions(event, message.id)}>
             <div className="chat-message__avatar">{message.avatar ? <img src={message.avatar} alt="" loading="lazy" /> : <UserRound size={16} />}</div>
             <div className="chat-message__body">
               {!continues && <header><Link to={`/u/${encodeURIComponent(message.username)}`} aria-label={`Open @${message.username} profile`}><strong>@{message.username}</strong></Link><time dateTime={message.createdAt} title={new Date(message.createdAt).toLocaleString()}>{new Date(message.createdAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</time></header>}
-              <div className="chat-message__bubble"><p>{message.deletedAt ? 'This message was deleted.' : message.text}</p>
-                {!message.deletedAt && <div className="chat-message__actions" aria-label="Message actions">{message.authorId === user?.id ? <button type="button" aria-label="Delete your message" title="Delete your message" onClick={() => { setActiveMessageActions(null); setDeleteTarget(message); }}><Trash2 size={15} /></button> : <button type="button" aria-label={`Report message from ${message.username}`} title="Report message" onClick={() => { setActiveMessageActions(null); setReportTarget(message); setReportReason('other'); setReportDetails(''); }}><Flag size={15} /></button>}</div>}
+              <div className="chat-message__bubble">{message.replyTo && <div className="chat-message__reply-quote"><strong>@{message.replyTo.username}</strong><span>{message.replyTo.text || 'Message unavailable'}</span></div>}<p>{message.deletedAt ? 'This message was deleted.' : <MentionText content={message.text} mentions={message.mentions} />}</p>
+                {!message.deletedAt && <div className="chat-message__actions" aria-label="Message actions"><button type="button" aria-label={`Reply to message from ${message.username}`} title="Reply" onClick={() => beginReply(message)}><CornerUpLeft size={15} /></button>{message.authorId === user?.id ? <button type="button" aria-label="Delete your message" title="Delete your message" onClick={() => { setActiveMessageActions(null); setDeleteTarget(message); }}><Trash2 size={15} /></button> : <button type="button" aria-label={`Report message from ${message.username}`} title="Report message" onClick={() => { setActiveMessageActions(null); setReportTarget(message); setReportReason('other'); setReportDetails(''); }}><Flag size={15} /></button>}</div>}
               </div>
             </div>
           </article>
@@ -407,8 +460,9 @@ export function GlobalChatPage() {
         {typingNames.length > 0 && <p className="chat-typing" aria-live="polite">Someone is typing<span>•••</span></p>}
       </div>
       <form className="chat-composer" onSubmit={sendMessage}>
+        {replyingTo && <div className="chat-replying-to"><span><strong>Replying to @{replyingTo.username}</strong><small>{replyingTo.text}</small></span><button type="button" aria-label="Cancel reply" onClick={() => setReplyingTo(null)}><X size={15} /></button></div>}
         <label className="visually-hidden" htmlFor="global-chat-message">Write a message</label>
-        <textarea id="global-chat-message" value={draft} onChange={(event) => updateDraft(event.target.value.slice(0, MESSAGE_LIMIT))} onKeyDown={onComposerKeyDown} maxLength={MESSAGE_LIMIT} rows={1} placeholder={connection === 'connected' ? 'Message Global Chat…' : 'Draft while reconnecting…'} aria-describedby="chat-composer-hint" />
+        <div className="chat-composer__input">{mentionMatch && mentionQuery.data?.items.length ? <div className="chat-mention-autocomplete" role="listbox" aria-label="Mention a member">{mentionQuery.data.items.map((person) => <button type="button" role="option" aria-selected="false" key={person.id ?? person._id ?? person.username} onMouseDown={(event) => event.preventDefault()} onClick={() => selectMention(person)}><span className="chat-mention-autocomplete__avatar">{person.avatar ? <img src={person.avatar} alt="" /> : <UserRound size={15} />}</span>@{person.username}</button>)}</div> : null}<textarea ref={composerRef} id="global-chat-message" value={draft} onChange={(event) => updateDraft(event.target.value.slice(0, MESSAGE_LIMIT))} onKeyDown={onComposerKeyDown} maxLength={MESSAGE_LIMIT} rows={1} placeholder={connection === 'connected' ? 'Message Global Chat…' : 'Draft while reconnecting…'} aria-describedby="chat-composer-hint" aria-autocomplete="list" /></div>
         <div className="chat-composer__footer"><span id="chat-composer-hint">Enter to send · Shift + Enter for a new line · {draft.length}/{MESSAGE_LIMIT}</span><Button type="submit" disabled={!draft.trim() || draft.trim().length > MESSAGE_LIMIT || sending || connection !== 'connected'}><Send size={15} />{sending ? 'Sending…' : 'Send'}</Button></div>
       </form>
     </section>

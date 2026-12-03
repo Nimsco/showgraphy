@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
+import { mediaCategorySchema } from '../constants/media-categories.js';
 import { authenticate, authenticateOptional } from '../middleware/authenticate.js';
 import { CommunityRating, MediaTitle, TitleReview, UserLibraryEntry } from '../models/index.js';
 import { discoverCatalog, hydrateProviderTitle, searchCatalog } from '../services/catalog.service.js';
@@ -10,13 +11,13 @@ export const catalogRouter = Router();
 
 catalogRouter.get('/search', route(async (request, response) => {
   const query = z.string().trim().min(2).max(100).parse(request.query.q ?? '');
-  const category = typeof request.query.category === 'string' ? request.query.category.toLowerCase() : undefined;
+  const category = typeof request.query.category === 'string' ? mediaCategorySchema.parse(request.query.category.toLowerCase()) : undefined;
   const { page } = pageParams(request.query as Record<string, unknown>);
   response.json(await searchCatalog(query, category, page));
 }));
 
 catalogRouter.get('/discover', route(async (request, response) => {
-  const category = typeof request.query.category === 'string' ? request.query.category.toLowerCase() : undefined;
+  const category = typeof request.query.category === 'string' ? mediaCategorySchema.parse(request.query.category.toLowerCase()) : undefined;
   const { page } = pageParams(request.query as Record<string, unknown>);
   response.json(await discoverCatalog(category, page));
 }));
@@ -26,7 +27,7 @@ catalogRouter.post('/manual', authenticate, route(async (request, response) => {
     title: z.string().trim().min(1).max(180),
     originalTitle: z.string().trim().max(180).optional(),
     mediaType: z.enum(['movie', 'series']),
-    categories: z.array(z.string().trim().min(1).max(40)).max(12).default([]),
+    categories: z.array(mediaCategorySchema).max(6).default([]),
     genres: z.array(z.string().trim().min(1).max(50)).max(20).default([]),
     releaseDate: z.iso.date().optional(),
     totalEpisodes: z.number().int().min(0).max(10000).optional(),
@@ -34,7 +35,9 @@ catalogRouter.post('/manual', authenticate, route(async (request, response) => {
     poster: z.url().or(z.literal('')).default(''),
     backdrop: z.url().or(z.literal('')).default(''),
   }).parse(request.body);
-  const title = await MediaTitle.create({ ...input, releaseDate: input.releaseDate ? new Date(input.releaseDate) : undefined, categories: [...new Set(input.categories.map((category) => category.toLowerCase()))], metadataSource: 'manual' });
+  const formatCategory = input.mediaType === 'movie' ? 'movies' : 'series';
+  const categories = [...new Set([formatCategory, ...input.categories.filter((category) => category !== 'movies' && category !== 'series')])];
+  const title = await MediaTitle.create({ ...input, releaseDate: input.releaseDate ? new Date(input.releaseDate) : undefined, categories, metadataSource: 'manual' });
   response.status(201).json({ item: title });
 }));
 
