@@ -4,9 +4,10 @@ import { env } from '../config/env.js';
 import { EmailActionToken } from '../models/index.js';
 
 const smtpConfigured = Boolean(env.SMTP_HOST && env.SMTP_FROM && (!env.SMTP_USER || env.SMTP_PASS));
+const resendApiKey = env.RESEND_API_KEY || env.RESEND_API;
 const resendFrom = env.RESEND_FROM || env.SMTP_FROM;
-const resendConfigured = Boolean(env.RESEND_API_KEY && resendFrom);
-const mailConfigured = env.RESEND_API_KEY ? resendConfigured : smtpConfigured;
+const resendConfigured = Boolean(resendApiKey && resendFrom);
+const mailConfigured = resendApiKey ? resendConfigured : smtpConfigured;
 const transporter = smtpConfigured ? nodemailer.createTransport({
   host: env.SMTP_HOST,
   port: env.SMTP_PORT,
@@ -40,7 +41,7 @@ export function registrationCodeHash(email: string, code: string) {
 }
 
 export async function verifyEmailDelivery() {
-  if (env.RESEND_API_KEY) {
+  if (resendApiKey) {
     if (!resendConfigured) throw new Error('Resend email delivery is missing a sender address.');
     return;
   }
@@ -104,13 +105,13 @@ export function emailActionHash(token: string) { return createHash('sha256').upd
 export function isEmailDeliveryConfigured() { return mailConfigured; }
 
 async function sendEmail(message: OutgoingEmail) {
-  if (env.RESEND_API_KEY) {
+  if (resendApiKey) {
     if (!resendFrom) throw Object.assign(new Error('Resend email delivery is missing a sender address.'), { code: 'RESEND_FROM_MISSING' });
     let response: Response;
     try {
       response = await fetch('https://api.resend.com/emails', {
         method: 'POST',
-        headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
+        headers: { authorization: `Bearer ${resendApiKey}`, 'content-type': 'application/json' },
         body: JSON.stringify({ from: resendFrom, to: [message.to], subject: message.subject, text: message.text, html: message.html }),
         signal: AbortSignal.timeout(15_000),
       });
