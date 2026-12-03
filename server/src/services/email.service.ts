@@ -3,22 +3,27 @@ import nodemailer from 'nodemailer';
 import { env } from '../config/env.js';
 import { EmailActionToken } from '../models/index.js';
 
-const mailConfigured = Boolean(env.SMTP_HOST && env.SMTP_FROM && (!env.SMTP_USER || env.SMTP_PASS));
-const transporter = mailConfigured ? nodemailer.createTransport({
+const smtpConfigured = Boolean(env.SMTP_HOST && env.SMTP_FROM && (!env.SMTP_USER || env.SMTP_PASS));
+const resendFrom = env.RESEND_FROM || env.SMTP_FROM;
+const resendConfigured = Boolean(env.RESEND_API_KEY && resendFrom);
+const mailConfigured = env.RESEND_API_KEY ? resendConfigured : smtpConfigured;
+const transporter = smtpConfigured ? nodemailer.createTransport({
   host: env.SMTP_HOST,
   port: env.SMTP_PORT,
   secure: env.SMTP_SECURE,
+  connectionTimeout: 10_000,
+  greetingTimeout: 10_000,
+  socketTimeout: 15_000,
   ...(env.SMTP_USER ? { auth: { user: env.SMTP_USER, pass: env.SMTP_PASS ?? '' } } : {}),
 }) : null;
 let verificationCache: { expiresAt: number; result: Promise<void> } | null = null;
 
 type EmailAction = 'verify-email' | 'password-reset';
+type OutgoingEmail = { to: string; subject: string; text: string; html: string };
 
 export async function sendRegistrationCode(email: string, username: string, code: string) {
-  if (!transporter) throw new Error('Email delivery is not configured.');
   try {
-    await transporter.sendMail({
-      from: env.SMTP_FROM,
+    await sendEmail({
       to: email,
       subject: 'Your Showgraphy registration code',
       text: `Hello @${username},\n\nYour Showgraphy verification code is ${code}. It expires in 10 minutes and can only be used once.`,
@@ -35,6 +40,10 @@ export function registrationCodeHash(email: string, code: string) {
 }
 
 export async function verifyEmailDelivery() {
+  if (env.RESEND_API_KEY) {
+    if (!resendConfigured) throw new Error('Resend email delivery is missing a sender address.');
+    return;
+  }
   if (!transporter) throw new Error('Email delivery is not configured.');
   if (!verificationCache || verificationCache.expiresAt <= Date.now()) {
     const result = transporter.verify().then(() => undefined).catch((error: unknown) => {
@@ -47,7 +56,6 @@ export async function verifyEmailDelivery() {
 }
 
 export async function sendPasswordResetCode(user: { _id: unknown; username: string; email: string }, code: string) {
-  if (!transporter) throw new Error('Email delivery is not configured.');
   const record = await EmailActionToken.create({
     userId: user._id,
     tokenHash: registrationCodeHash(user.email, code),
@@ -56,8 +64,7 @@ export async function sendPasswordResetCode(user: { _id: unknown; username: stri
     attempts: 0,
   });
   try {
-    await transporter.sendMail({
-      from: env.SMTP_FROM,
+    await sendEmail({
       to: user.email,
       subject: 'Your Showgraphy password reset code',
       text: `Hello @${user.username},\n\nYour password reset code is ${code}. It expires in 10 minutes and can only be used once. If you did not request this, you can ignore this email.`,
@@ -71,7 +78,6 @@ export async function sendPasswordResetCode(user: { _id: unknown; username: stri
 }
 
 export async function sendAccountActionEmail(user: { _id: unknown; username: string; email: string }, action: EmailAction) {
-  if (!transporter) throw new Error('Email delivery is not configured.');
   const rawToken = randomBytes(32).toString('base64url');
   const expiresIn = action === 'verify-email' ? 24 * 60 * 60_000 : 30 * 60_000;
   const record = await EmailActionToken.create({ userId: user._id, tokenHash: emailActionHash(rawToken), action, expiresAt: new Date(Date.now() + expiresIn) });
@@ -80,8 +86,7 @@ export async function sendAccountActionEmail(user: { _id: unknown; username: str
   link.searchParams.set('token', rawToken);
   const task = action === 'verify-email' ? 'verify your email address' : 'reset your password';
   try {
-    await transporter.sendMail({
-      from: env.SMTP_FROM,
+    await sendEmail({
       to: user.email,
       subject: action === 'verify-email' ? 'Verify your Showgraphy email' : 'Reset your Showgraphy password',
       text: `Hello @${user.username},\n\nUse this link to ${task}: ${link.toString()}\n\nThe link expires in ${action === 'verify-email' ? '24 hours' : '30 minutes'}. If you did not request this, you can ignore this email.`,
@@ -96,15 +101,50 @@ export async function sendAccountActionEmail(user: { _id: unknown; username: str
 }
 
 export function emailActionHash(token: string) { return createHash('sha256').update(token).digest('hex'); }
-export function isEmailDeliveryConfigured() { return Boolean(transporter); }
+export function isEmailDeliveryConfigured() { return mailConfigured; }
+
+async function sendEmail(message: OutgoingEmail) {
+  if (env.RESEND_API_KEY) {
+    if (!resendFrom) throw Object.assign(new Error('Resend email delivery is missing a sender address.'), { code: 'RESEND_FROM_MISSING' });
+    let response: Response;
+    try {
+      response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ from: resendFrom, to: [message.to], subject: message.subject, text: message.text, html: message.html }),
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch (cause) {
+      throw Object.assign(new Error('Resend email delivery request failed.'), { code: emailErrorCode(cause) });
+    }
+    if (!response.ok) {
+      throw Object.assign(new Error('Resend rejected the email request.'), {
+        code: `RESEND_HTTP_${response.status}`,
+        responseCode: response.status,
+      });
+    }
+    return;
+  }
+  if (!transporter || !env.SMTP_FROM) throw new Error('Email delivery is not configured.');
+  await transporter.sendMail({ from: env.SMTP_FROM, ...message });
+}
 
 export function logEmailDeliveryFailure(action: string, error: unknown) {
-  const detail = error && typeof error === 'object' ? error as { code?: unknown; responseCode?: unknown } : {};
+  const detail = error && typeof error === 'object' ? error as { code?: unknown; responseCode?: unknown; cause?: unknown; name?: unknown } : {};
+  const cause = detail.cause && typeof detail.cause === 'object' ? detail.cause as { code?: unknown } : {};
   console.error('[email] delivery failed', {
     action,
-    code: typeof detail.code === 'string' ? detail.code : 'unknown',
+    code: typeof detail.code === 'string' ? detail.code : typeof cause.code === 'string' ? cause.code : detail.name === 'TimeoutError' ? 'ETIMEDOUT' : 'unknown',
     responseCode: typeof detail.responseCode === 'number' ? detail.responseCode : undefined,
   });
+}
+
+function emailErrorCode(error: unknown) {
+  if (!error || typeof error !== 'object') return 'RESEND_REQUEST_FAILED';
+  const detail = error as { name?: unknown; cause?: unknown };
+  const cause = detail.cause && typeof detail.cause === 'object' ? detail.cause as { code?: unknown } : {};
+  if (typeof cause.code === 'string') return cause.code;
+  return detail.name === 'TimeoutError' ? 'ETIMEDOUT' : 'RESEND_REQUEST_FAILED';
 }
 
 function escapeHtml(value: string) {
