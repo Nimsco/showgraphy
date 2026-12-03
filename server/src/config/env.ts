@@ -28,6 +28,7 @@ const envSchema = z.object({
   SMTP_PASS: z.string().optional(),
   SMTP_FROM: z.string().optional(),
   SMTP_SECURE: z.string().default('false').transform((value) => value === 'true'),
+  RESEND_API: z.string().optional(),
   RESEND_API_KEY: z.string().optional(),
   RESEND_FROM: z.string().optional(),
   TMDB_API_KEY: z.string().optional(),

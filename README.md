@@ -39,7 +39,7 @@ Keep the Render backend at one instance for this initial version. Messages are s
 - **AniList:** configure `ANILIST_GRAPHQL_URL`. Anime metadata, average and mean scores, and AniList popularity are fetched through the public GraphQL API; AniList client credentials are not needed for public data.
 - **Provider credits:** TMDB attribution is included in the app footer. TMDB requires its logo and the notice that the product is not endorsed or certified by TMDB.
 - **Google sign-in:** set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_CALLBACK_URL`. For LAN devices, Google requires a public HTTPS callback host, and its exact callback URI must be registered in the OAuth client. Add that host as `FRONTEND_URL` too. The app forwards the browser host through Vite and returns the OAuth result to the same host.
-- **Email:** Set `RESEND_API_KEY` and a verified `RESEND_FROM` sender to send account emails through Resend's HTTPS API. If `RESEND_FROM` is omitted, the existing `SMTP_FROM` address is used. SMTP remains available as a fallback when no Resend key is configured. Recovery requests do not reveal whether an account exists.
+- **Email:** Set `RESEND_API` (or `RESEND_API_KEY`) and a verified `RESEND_FROM` sender to send account emails through Resend's HTTPS API. If `RESEND_FROM` is omitted, the existing `SMTP_FROM` address is used. SMTP remains available as a fallback when no Resend key is configured. Recovery requests do not reveal whether an account exists.
 
 ## Security and data
 
