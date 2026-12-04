@@ -38,7 +38,7 @@ Sources for layout and states: [Collapsing sidebar rail](https://www.designloung
 
 ## Tokens
 
-- Canvas `#11101A`; panels `#1B1926`; elevated surfaces `#282438`.
+- Canvas `#171521`; panels `#221F2D`; elevated surfaces `#302B3C`.
 - Orchid `#A78BFA` marks primary actions and selected states. Coral `#FF8E83` marks progress and ratings. Text `#F6F3FC`, secondary text `#A39EB8`, metadata `#8B859F` for readable contrast on the default canvas.
 - Newsreader for display headings, Manrope for interface and body, JetBrains Mono for compact metadata.
 - 4px control radius, 1px borders, and planar surfaces. Keep the interface free of gradients, glow effects, and frosted glass.
