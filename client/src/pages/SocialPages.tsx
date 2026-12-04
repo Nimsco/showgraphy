@@ -11,9 +11,6 @@ import type { MediaTitle } from '../types';
 
 type Person = { id?: string; _id?: string; username: string; avatar: string; bio: string; isFollowing?: boolean; mutualFollowers?: number };
 type Page<T> = { items: T[]; page: number; hasMore: boolean };
-const socialSocketUrl = import.meta.env.PROD
-  ? 'https://showgraphy.onrender.com'
-  : import.meta.env.VITE_SOCKET_URL || 'http://localhost:5000';
 function directDayLabel(value: string) {
   const date = new Date(value);
   const today = new Date();
@@ -106,7 +103,7 @@ export function NotificationsPage() {
   useEffect(() => {
     if (!user?.id) return;
     let active = true;
-    const socket = io(socialSocketUrl, { path: '/socket.io', transports: ['websocket'], auth: (callback) => callback({ token: getAccessToken() }) });
+    const socket = io(import.meta.env.VITE_SOCKET_URL || (import.meta.env.PROD ? 'https://showgraphy.onrender.com' : 'http://localhost:5000'), { path: '/socket.io', transports: ['websocket'], auth: (callback) => callback({ token: getAccessToken() }) });
     const cleanupAuth = keepSocialSocketAuthenticated(socket, () => { if (active) void logout(); });
     socket.on('social:notification', () => { void client.invalidateQueries({ queryKey: ['social', 'notifications'] }); });
     return () => { active = false; cleanupAuth(); socket.disconnect(); };
@@ -128,7 +125,7 @@ export function MessagesPage({ requests = false }: { requests?: boolean }) {
   const query = useInfiniteQuery({ queryKey: ['social', 'conversations', requests], initialPageParam: 1, queryFn: ({ pageParam }) => apiRequest<Page<Conversation>>(`/social/conversations?page=${pageParam}&limit=50${requests ? '&requests=true' : ''}`), getNextPageParam: (last) => last.hasMore ? last.page + 1 : undefined });
   useEffect(() => {
     if (!user?.id) return;
-    const socket = io(socialSocketUrl, { path: '/socket.io', transports: ['websocket'], auth: (callback) => callback({ token: getAccessToken() }) });
+    const socket = io(import.meta.env.VITE_SOCKET_URL || (import.meta.env.PROD ? 'https://showgraphy.onrender.com' : 'http://localhost:5000'), { path: '/socket.io', transports: ['websocket'], auth: (callback) => callback({ token: getAccessToken() }) });
     const cleanupAuth = keepSocialSocketAuthenticated(socket, () => { void logout(); });
     socket.on('dm:presence', ({ userIds }) => setOnlineIds(userIds));
     socket.on('dm:message', () => { void client.invalidateQueries({ queryKey: ['social', 'conversations'] }); void client.invalidateQueries({ queryKey: ['social', 'conversation-unread-count'] }); });
@@ -202,7 +199,7 @@ export function ConversationPage() {
     let active = true;
     let refreshing = false;
     let refreshTimer = 0;
-    const socket = io(socialSocketUrl, { path: '/socket.io', transports: ['websocket'], auth: (callback) => callback({ token: getAccessToken() }) });
+    const socket = io(import.meta.env.VITE_SOCKET_URL || (import.meta.env.PROD ? 'https://showgraphy.onrender.com' : 'http://localhost:5000'), { path: '/socket.io', transports: ['websocket'], auth: (callback) => callback({ token: getAccessToken() }) });
     socketRef.current = socket;
     const refresh = async () => {
       if (!active || refreshing) return;
