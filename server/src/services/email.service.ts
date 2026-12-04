@@ -119,9 +119,11 @@ async function sendEmail(message: OutgoingEmail) {
       throw Object.assign(new Error('Resend email delivery request failed.'), { code: emailErrorCode(cause) });
     }
     if (!response.ok) {
+      const providerResponse = await response.json().catch(() => null) as { name?: unknown; code?: unknown } | null;
       throw Object.assign(new Error('Resend rejected the email request.'), {
         code: `RESEND_HTTP_${response.status}`,
         responseCode: response.status,
+        providerCode: safeProviderCode(providerResponse?.name ?? providerResponse?.code),
       });
     }
     return;
@@ -131,13 +133,18 @@ async function sendEmail(message: OutgoingEmail) {
 }
 
 export function logEmailDeliveryFailure(action: string, error: unknown) {
-  const detail = error && typeof error === 'object' ? error as { code?: unknown; responseCode?: unknown; cause?: unknown; name?: unknown } : {};
+  const detail = error && typeof error === 'object' ? error as { code?: unknown; responseCode?: unknown; providerCode?: unknown; cause?: unknown; name?: unknown } : {};
   const cause = detail.cause && typeof detail.cause === 'object' ? detail.cause as { code?: unknown } : {};
   console.error('[email] delivery failed', {
     action,
     code: typeof detail.code === 'string' ? detail.code : typeof cause.code === 'string' ? cause.code : detail.name === 'TimeoutError' ? 'ETIMEDOUT' : 'unknown',
     responseCode: typeof detail.responseCode === 'number' ? detail.responseCode : undefined,
+    providerCode: typeof detail.providerCode === 'string' ? detail.providerCode : undefined,
   });
+}
+
+function safeProviderCode(value: unknown) {
+  return typeof value === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(value) ? value : undefined;
 }
 
 function emailErrorCode(error: unknown) {
