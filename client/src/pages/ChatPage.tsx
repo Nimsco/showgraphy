@@ -21,9 +21,10 @@ function hasMention(text: string, username: string) {
 }
 
 function socketUrl() {
+  if (import.meta.env.PROD) return 'https://showgraphy.onrender.com';
   const configured = import.meta.env.VITE_SOCKET_URL;
   if (configured) return configured.replace(/\/$/, '');
-  return import.meta.env.PROD ? 'https://showgraphy.onrender.com' : 'http://localhost:5000';
+  return 'http://localhost:5000';
 }
 
 function mergeMessages(current: ChatMessage[], incoming: ChatMessage[]) {
