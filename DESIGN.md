@@ -28,10 +28,18 @@ Sources: Existing Showgraphy Archival Journal below; [Year-in-review story cards
 
 The live Stitch project is **Showgraphy Cinematic Dashboard** (`projects/4332847054380189031`). The interface follows its *Showgraphy Archival Journal* system: a calm, dark cinema archive with editorial typography, disciplined poster layouts, and useful viewing progress.
 
+## Redesign audit
+
+Redesign: keep the brand. Keep the orchid accent, the Newsreader and Manrope pairing, the Showgraphy mark, the existing routes, navigation labels, archive voice, and poster-led journal. Reduce the large card corners, layered slate fills, strong field borders, and decorative shadows that made shared screens feel soft and toy-like. Use the existing 4px radius across components, preserving circles for avatars, status marks, and switch tracks. Keep a visible keyboard focus state while removing idle field outlines.
+
+Pages and navigation: Journal, Discover, Library, Collections, Insights, Global Chat, Community, People, Messages, Settings. Keep the existing route and form names. Dials: variance 4, motion 3, density 4.
+
+Sources for layout and states: [Collapsing sidebar rail](https://www.designlounge.live/demo/collapsing-sidebar-rail), [Text field](https://www.designlounge.live/demo/text-field), and [Chat thread](https://www.designlounge.live/demo/chat-thread), restyled with the existing Showgraphy colors and type.
+
 ## Tokens
 
 - Canvas `#11101A`; panels `#1B1926`; elevated surfaces `#282438`.
-- Orchid `#A78BFA` marks primary actions and selected states. Coral `#FF8E83` marks progress and ratings. Text `#F6F3FC`, secondary text `#A39EB8`, metadata `#6B6582`.
+- Orchid `#A78BFA` marks primary actions and selected states. Coral `#FF8E83` marks progress and ratings. Text `#F6F3FC`, secondary text `#A39EB8`, metadata `#8B859F` for readable contrast on the default canvas.
 - Newsreader for display headings, Manrope for interface and body, JetBrains Mono for compact metadata.
 - 4px control radius, 1px borders, and planar surfaces. Keep the interface free of gradients, glow effects, and frosted glass.
 
