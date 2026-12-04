@@ -11,9 +11,9 @@
   --type-metadata: 13px;
   --type-control: 15px;
   color-scheme: dark;
-  --bg: #11101A;
-  --surface: #1B1926;
-  --surface-raised: #282438;
+  --bg: #171521;
+  --surface: #221F2D;
+  --surface-raised: #302B3C;
   --surface-soft: color-mix(in srgb, var(--primary) 9%, var(--surface));
   --primary: #A78BFA;
   --primary-hover: #B9A5FF;
@@ -1962,6 +1962,21 @@ input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="
   .chat-composer__send > span { display: none; }
   .chat-composer__hint { font-size: 12px; }
   .chat-header { padding-inline: 14px; }
+}
+
+/* Keep text fields quiet while focused; retain focus styling on buttons and links. */
+:is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="file"], [type="submit"], [type="button"], [type="range"]):focus,
+:is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="file"], [type="submit"], [type="button"], [type="range"]):focus-visible {
+  outline: 0;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.catalog-search:focus-within, .social-search:focus-within, .community-search-input:focus-within {
+  border-color: transparent;
+  border-bottom-color: transparent;
+  box-shadow: none;
+  outline: 0;
 }
 
 \n
