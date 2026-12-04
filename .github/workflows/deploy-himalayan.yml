@@ -1,0 +1,94 @@
+name: Deploy Himalayan backend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'server/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/deploy-himalayan.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: himalayan-backend-production
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      HIMALAYAN_SSH_HOST: ${{ vars.HIMALAYAN_SSH_HOST }}
+      HIMALAYAN_SSH_USER: ${{ vars.HIMALAYAN_SSH_USER }}
+      HIMALAYAN_SSH_PORT: ${{ vars.HIMALAYAN_SSH_PORT || '22' }}
+      HIMALAYAN_APP_ROOT: ${{ vars.HIMALAYAN_APP_ROOT }}
+      HIMALAYAN_NODE_ACTIVATE: ${{ vars.HIMALAYAN_NODE_ACTIVATE }}
+      HIMALAYAN_SSH_KEY: ${{ secrets.HIMALAYAN_SSH_KEY }}
+      HIMALAYAN_SSH_KNOWN_HOSTS: ${{ secrets.HIMALAYAN_SSH_KNOWN_HOSTS }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate deployment settings and prepare SSH
+        shell: bash
+        run: |
+          set -euo pipefail
+          for setting in HIMALAYAN_SSH_HOST HIMALAYAN_SSH_USER HIMALAYAN_APP_ROOT HIMALAYAN_NODE_ACTIVATE HIMALAYAN_SSH_KEY HIMALAYAN_SSH_KNOWN_HOSTS; do
+            if [[ -z "${!setting}" ]]; then
+              echo "Missing GitHub Actions setting: $setting" >&2
+              exit 1
+            fi
+          done
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+          printf '%s\n' "$HIMALAYAN_SSH_KEY" > "$HOME/.ssh/himalayan_deploy"
+          printf '%s\n' "$HIMALAYAN_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/himalayan_deploy" "$HOME/.ssh/known_hosts"
+
+      - name: Package backend source
+        shell: bash
+        run: git archive --format=tar.gz --output="$RUNNER_TEMP/showgraphy-backend.tar.gz" "$GITHUB_SHA" server
+
+      - name: Upload backend source
+        shell: bash
+        env:
+          REMOTE_ARCHIVE: /tmp/showgraphy-backend-${{ github.sha }}.tar.gz
+        run: >-
+          scp -i "$HOME/.ssh/himalayan_deploy"
+          -P "$HIMALAYAN_SSH_PORT"
+          -o StrictHostKeyChecking=yes
+          "$RUNNER_TEMP/showgraphy-backend.tar.gz"
+          "$HIMALAYAN_SSH_USER@$HIMALAYAN_SSH_HOST:$REMOTE_ARCHIVE"
+
+      - name: Install, build, and restart Passenger
+        shell: bash
+        env:
+          REMOTE_ARCHIVE: /tmp/showgraphy-backend-${{ github.sha }}.tar.gz
+        run: |
+          set -euo pipefail
+          remote_args=$(printf '%q ' "$HIMALAYAN_APP_ROOT" "$HIMALAYAN_NODE_ACTIVATE" "$REMOTE_ARCHIVE")
+          ssh -i "$HOME/.ssh/himalayan_deploy" \
+            -p "$HIMALAYAN_SSH_PORT" \
+            -o StrictHostKeyChecking=yes \
+            "$HIMALAYAN_SSH_USER@$HIMALAYAN_SSH_HOST" \
+            "bash -s -- $remote_args" <<'REMOTE'
+          set -euo pipefail
+          app_root="$1"
+          node_activate="$2"
+          archive="$3"
+          case "$app_root" in
+            /*) ;;
+            *) echo 'HIMALAYAN_APP_ROOT must be an absolute path.' >&2; exit 1 ;;
+          esac
+          eval "$node_activate"
+          mkdir -p "$app_root"
+          tar -xzf "$archive" --strip-components=1 -C "$app_root"
+          cd "$app_root"
+          npm install
+          npm run build
+          mkdir -p tmp
+          touch tmp/restart.txt
+          rm -f "$archive"
+          REMOTE

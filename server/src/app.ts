@@ -17,8 +17,8 @@ import { communityRouter } from './routes/community.routes.js';
 import { errorHandler } from './utils/http.js';
 
 export const app = express();
-// Render sits behind one trusted edge proxy; use the originating client IP
-// instead of counting every visitor against the proxy's shared address.
+// The hosting proxy forwards the originating client IP so rate limits apply
+// to visitors instead of counting everyone against the proxy's shared address.
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));

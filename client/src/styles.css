@@ -1979,4 +1979,22 @@ input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="
   outline: 0;
 }
 
+.auth-form input:not([type="checkbox"], [type="radio"], [type="file"], [type="submit"], [type="button"]) {
+  border: 1px solid color-mix(in srgb, var(--ink-3) 38%, var(--surface));
+  background: var(--surface);
+}
+
+.auth-form input:not([type="checkbox"], [type="radio"], [type="file"], [type="submit"], [type="button"]):focus {
+  border-color: color-mix(in srgb, var(--primary) 65%, var(--surface));
+}
+
+.auth-form input:not([type="checkbox"], [type="radio"], [type="file"], [type="submit"], [type="button"]) {
+  border: 1px solid color-mix(in srgb, var(--ink-3) 38%, var(--surface));
+  background: var(--surface);
+}
+
+.auth-form input:not([type="checkbox"], [type="radio"], [type="file"], [type="submit"], [type="button"]):focus {
+  border-color: color-mix(in srgb, var(--primary) 65%, var(--surface));
+}
+
 \n

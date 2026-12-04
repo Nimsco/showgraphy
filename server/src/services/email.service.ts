@@ -3,19 +3,24 @@ import nodemailer from 'nodemailer';
 import { env } from '../config/env.js';
 import { EmailActionToken } from '../models/index.js';
 
-const smtpConfigured = Boolean(env.SMTP_HOST && env.SMTP_FROM && (!env.SMTP_USER || env.SMTP_PASS));
+const smtpAuthConfigured = Boolean(env.SMTP_USER && env.SMTP_PASS);
+const smtpAuthIsConsistent = Boolean(env.SMTP_USER) === Boolean(env.SMTP_PASS);
+const smtpConfigured = Boolean(env.SMTP_HOST && env.SMTP_FROM && smtpAuthIsConsistent);
 const resendApiKey = env.RESEND_API_KEY || env.RESEND_API;
 const resendFrom = env.RESEND_FROM || env.SMTP_FROM;
 const resendConfigured = Boolean(resendApiKey && resendFrom);
-const mailConfigured = resendApiKey ? resendConfigured : smtpConfigured;
-const transporter = smtpConfigured ? nodemailer.createTransport({
+const emailProvider = env.EMAIL_PROVIDER === 'auto'
+  ? (resendApiKey ? 'resend' : 'smtp')
+  : env.EMAIL_PROVIDER;
+const mailConfigured = emailProvider === 'resend' ? resendConfigured : smtpConfigured;
+const transporter = emailProvider === 'smtp' && smtpConfigured ? nodemailer.createTransport({
   host: env.SMTP_HOST,
   port: env.SMTP_PORT,
   secure: env.SMTP_SECURE,
   connectionTimeout: 10_000,
   greetingTimeout: 10_000,
   socketTimeout: 15_000,
-  ...(env.SMTP_USER ? { auth: { user: env.SMTP_USER, pass: env.SMTP_PASS ?? '' } } : {}),
+  ...(smtpAuthConfigured ? { auth: { user: env.SMTP_USER!, pass: env.SMTP_PASS! } } : {}),
 }) : null;
 let verificationCache: { expiresAt: number; result: Promise<void> } | null = null;
 
@@ -41,8 +46,8 @@ export function registrationCodeHash(email: string, code: string) {
 }
 
 export async function verifyEmailDelivery() {
-  if (resendApiKey) {
-    if (!resendConfigured) throw new Error('Resend email delivery is missing a sender address.');
+  if (emailProvider === 'resend') {
+    if (!resendConfigured) throw new Error('Resend email delivery is not configured.');
     return;
   }
   if (!transporter) throw new Error('Email delivery is not configured.');
@@ -105,8 +110,8 @@ export function emailActionHash(token: string) { return createHash('sha256').upd
 export function isEmailDeliveryConfigured() { return mailConfigured; }
 
 async function sendEmail(message: OutgoingEmail) {
-  if (resendApiKey) {
-    if (!resendFrom) throw Object.assign(new Error('Resend email delivery is missing a sender address.'), { code: 'RESEND_FROM_MISSING' });
+  if (emailProvider === 'resend') {
+    if (!resendApiKey || !resendFrom) throw Object.assign(new Error('Resend email delivery is not configured.'), { code: 'RESEND_FROM_MISSING' });
     let response: Response;
     try {
       response = await fetch('https://api.resend.com/emails', {
@@ -119,9 +124,11 @@ async function sendEmail(message: OutgoingEmail) {
       throw Object.assign(new Error('Resend email delivery request failed.'), { code: emailErrorCode(cause) });
     }
     if (!response.ok) {
+      const providerResponse = await response.json().catch(() => null) as { name?: unknown; code?: unknown } | null;
       throw Object.assign(new Error('Resend rejected the email request.'), {
         code: `RESEND_HTTP_${response.status}`,
         responseCode: response.status,
+        providerCode: safeProviderCode(providerResponse?.name ?? providerResponse?.code),
       });
     }
     return;
@@ -131,13 +138,18 @@ async function sendEmail(message: OutgoingEmail) {
 }
 
 export function logEmailDeliveryFailure(action: string, error: unknown) {
-  const detail = error && typeof error === 'object' ? error as { code?: unknown; responseCode?: unknown; cause?: unknown; name?: unknown } : {};
+  const detail = error && typeof error === 'object' ? error as { code?: unknown; responseCode?: unknown; providerCode?: unknown; cause?: unknown; name?: unknown } : {};
   const cause = detail.cause && typeof detail.cause === 'object' ? detail.cause as { code?: unknown } : {};
   console.error('[email] delivery failed', {
     action,
     code: typeof detail.code === 'string' ? detail.code : typeof cause.code === 'string' ? cause.code : detail.name === 'TimeoutError' ? 'ETIMEDOUT' : 'unknown',
     responseCode: typeof detail.responseCode === 'number' ? detail.responseCode : undefined,
+    providerCode: typeof detail.providerCode === 'string' ? detail.providerCode : undefined,
   });
+}
+
+function safeProviderCode(value: unknown) {
+  return typeof value === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(value) ? value : undefined;
 }
 
 function emailErrorCode(error: unknown) {

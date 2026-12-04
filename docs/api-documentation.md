@@ -61,13 +61,13 @@ All `/community` routes require an access token and reuse the existing User, Med
 
 Community image delivery requires `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` on the server. Upload controls report a configuration error until all three are set. No storage secret is exposed to the client.
 
-The same Render Socket.IO process authenticates private messaging with the existing short-lived access token. Client events are `dm:join`, `dm:send`, `dm:typing`, and `dm:read`; server events are `dm:message`, `dm:typing`, `dm:read`, and `social:notification`. Direct messages use private conversation rooms and re-check participant/block state before joining and sending.
+The same Himalayan Host Socket.IO process authenticates private messaging with the existing short-lived access token. Client events are `dm:join`, `dm:send`, `dm:typing`, and `dm:read`; server events are `dm:message`, `dm:typing`, `dm:read`, and `social:notification`. Direct messages use private conversation rooms and re-check participant/block state before joining and sending.
 
 ## Global Chat
 
 - `GET /chat/messages?limit=50&before=<messageId>` returns the latest messages or the older page before a message cursor. `after=<messageId>` returns newer messages for reconnect catch-up. Limits are 1-100 and results are ordered oldest-first.
 - `POST /chat/messages/:id/report` files one report per user and message.
-- Socket.IO connects directly to the Render service at `/socket.io/` using the short-lived in-memory access JWT in the handshake auth payload. The Vercel `/api` rewrite is used by HTTP routes and is not used for the socket.
+- Socket.IO connects directly to `api.showgraphy.com/socket.io/` using the short-lived in-memory access JWT in the handshake auth payload. The Vercel `/api` rewrite is used by HTTP routes and is not used for the socket.
 - Client events: `chat:send` (acknowledged, idempotent client UUID), `chat:delete` (owner-only), and `chat:typing` (ephemeral).
 - Server events: `chat:message` (new or deleted message), `chat:presence` (unique online-user count), `chat:typing`, and `chat:auth-expired`.
 

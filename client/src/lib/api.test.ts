@@ -15,7 +15,7 @@ describe('API session handling', () => {
 
   it('uses the same-origin Vercel API proxy in production even if a direct API URL is configured', async () => {
     vi.stubEnv('PROD', true);
-    vi.stubEnv('VITE_API_BASE_URL', 'https://showgraphy.onrender.com/api');
+    vi.stubEnv('VITE_API_BASE_URL', 'https://api.showgraphy.com/api');
     const api = await freshApi();
     expect(api.getApiBase()).toBe('/api');
   });
