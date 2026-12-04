@@ -21,7 +21,7 @@ function hasMention(text: string, username: string) {
 }
 
 function socketUrl() {
-  if (import.meta.env.PROD) return 'https://showgraphy.onrender.com';
+  if (import.meta.env.PROD) return 'https://api.showgraphy.com';
   const configured = import.meta.env.VITE_SOCKET_URL;
   if (configured) return configured.replace(/\/$/, '');
   return 'http://localhost:5000';

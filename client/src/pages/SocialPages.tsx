@@ -12,7 +12,7 @@ import type { MediaTitle } from '../types';
 type Person = { id?: string; _id?: string; username: string; avatar: string; bio: string; isFollowing?: boolean; mutualFollowers?: number };
 type Page<T> = { items: T[]; page: number; hasMore: boolean };
 const socialSocketUrl = import.meta.env.PROD
-  ? 'https://showgraphy.onrender.com'
+  ? 'https://api.showgraphy.com'
   : import.meta.env.VITE_SOCKET_URL || 'http://localhost:5000';
 function directDayLabel(value: string) {
   const date = new Date(value);
